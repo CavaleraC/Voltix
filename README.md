@@ -18,7 +18,7 @@ Comando, potência, CLP e proteção de média tensão, com exportação para DX
 
 Abra o `index.html` no Chrome, no Edge ou no Firefox. Não precisa instalar nada.
 
-Para ver o que a plataforma faz, vá em **Arquivo → Abrir exemplo** e aperte **F8** para simular.
+Para ver o que a plataforma faz, vá em **Arquivo → Abrir exemplo** e aperte **F5** para simular.
 
 ## ✨ O que faz
 
@@ -36,10 +36,11 @@ Para ver o que a plataforma faz, vá em **Arquivo → Abrir exemplo** e aperte *
 
 | Tecla | Ação |
 |---|---|
-| `F8` | Simular / parar |
+| `F5` / `F8` | Simular / voltar à edição |
 | `Ctrl+K` | Paleta de comandos |
 | `Ctrl+H` | Localizar e substituir |
 | `Ctrl+P` | Imprimir |
+| `L` / `Q` / `E` | Linha / retângulo / elipse |
 | `Shift+V` / `Shift+H` | Fio trifásico vertical / horizontal |
 
 ## 📚 Exemplos
@@ -61,6 +62,7 @@ Para ver o que a plataforma faz, vá em **Arquivo → Abrir exemplo** e aperte *
 | `js/dxf.js` | Exportação DXF e PDF |
 | `js/app.js` | Interface, menus e arquivos |
 | `js/tools.js` | Ferramentas de projeto e análise |
+| `js/ui.js` | Menus, paleta e painel de propriedades |
 | `js/examples.js`, `qta.js`, `ex_cubiculo.js` | Exemplos |
 
 </details>

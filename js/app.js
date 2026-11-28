@@ -31,6 +31,7 @@
     stop: '<rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"/>',
   };
   const svg = (k) => `<svg viewBox="0 0 24 24">${ICON[k]}</svg>`;
+  V.uiIcon = (k) => (ICON[k] ? svg(k) : '');
 
   const App = {
     fileName: null,
@@ -662,6 +663,13 @@
       dd.className = 'dropdown';
       dd.dataset.level = level;
       dd.setAttribute('role', 'menu');
+      // coluna à esquerda: marca de opção ligada (✓) ou ícone da ferramenta
+      const gut = items.some((it) => Array.isArray(it) && it[4] && (it[4].check || it[4].icon));
+      const gutter = (opt) => {
+        if (!gut) return '';
+        const on = opt.check ? !!opt.check() : false;
+        return `<span class="ic">${opt.check ? (on ? '✓' : '') : opt.icon ? V.uiIcon(opt.icon) : ''}</span>`;
+      };
       for (const it of items) {
         if (it === '-') { dd.insertAdjacentHTML('beforeend', '<div class="sep" role="separator"></div>'); continue; }
         const [label, key, fn, en, opt = {}] = it;
@@ -673,7 +681,7 @@
           // submenu
           b.classList.add('sub');
           b.setAttribute('aria-haspopup', 'true');
-          b.innerHTML = `<span>${esc(text)}</span><span class="k arrow">›</span>`;
+          b.innerHTML = `${gutter(opt)}<span>${esc(text)}</span><span class="k arrow">›</span>`;
           const visible = key.filter((x) => x !== '-');
           b.disabled = !visible.length;
           const open = (focus) => {
@@ -690,8 +698,9 @@
         } else {
           const off = en ? !en() : false;
           const why = off && opt.why ? (typeof opt.why === 'function' ? opt.why() : opt.why) : '';
-          b.innerHTML = `<span>${esc(text)}</span><span class="k${why ? ' why' : ''}">${esc(why || key)}</span>`;
+          b.innerHTML = `${gutter(opt)}<span>${esc(text)}</span><span class="k${why ? ' why' : ''}">${esc(why || key)}</span>`;
           b.disabled = off;
+          if (opt.check) { b.setAttribute('role', 'menuitemcheckbox'); b.setAttribute('aria-checked', String(!!opt.check())); }
           if (opt.hint) b.title = opt.hint;
           b.onmouseenter = () => {
             clearTimeout(this._subT);
