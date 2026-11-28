@@ -36,9 +36,10 @@
     W([400, 140], [800, 140], [800, 160]);
     W([420, 130], [940, 130], [940, 160]);
     W([440, 150], [1080, 150], [1080, 160]);
-    W([460, 80], [460, 95], [1240, 95], [1240, 280], [800, 280]);
+    W([460, 80], [460, 95], [1240, 95], [1240, 280], [776, 280]);
     for (const [x, , lb] of tps) {
-      W([x, 220], [x, 280]);
+      // neutro desviado à esquerda para não cruzar a relação e a potência escritas sob o TP
+      W([x, 220], [x, 225], [x - 24, 225], [x - 24, 280]);
       W([x + 40, 170], [x + 60, 170]); C('netlabel', x + 60, 170, lb, { ref: 'FL.02' });
       W([x + 40, 210], [x + 60, 210]); C('netlabel', x + 60, 210, 'VN', { ref: 'FL.02' });
     }
@@ -46,7 +47,7 @@
     [[400, 'TC-A', 'IA'], [640, 'TC-B', 'IB'], [880, 'TC-C', 'IC']].forEach(([x, nm, lb]) => {
       C('tc', x, 380, nm, TC);
       W([x + 40, 400], [x + 60, 400]); C('netlabel', x + 60, 400, lb, { ref: 'FL.02' });
-      W([x + 40, 420], [x + 60, 420]); C('netlabel', x + 60, 420, 'IN', { ref: 'FL.02' });
+      W([x + 40, 420], [x + 50, 420], [x + 50, 440], [x + 60, 440]); C('netlabel', x + 60, 440, 'IN', { ref: 'FL.02' });
     });
     // disjuntor termomagnético DJ1 (comandado pelas bobinas BA/BF da FL.02 e pela linha de trip do relé)
     W([400, 440], [400, 560]);
@@ -118,7 +119,7 @@
     T(880, 250, 'BA = bobina de abertura', 9);
     T(880, 266, 'BF = bobina de fechamento', 9);
     T(880, 282, '52a em série com a BA', 9);
-    T(300, 620, 'BI2 = rearme do 86 (aqui pela IHM) · BI3 = bloqueio do 79 (livre) · BO3 = 86 atuado · BO4 = alarme · BO5 = relé OK', 9);
+    T(300, 612, 'BI2 = rearme do 86 (aqui pela IHM) · BI3 = bloqueio do 79 (livre)\nBO3 = 86 atuado · BO4 = alarme · BO5 = relé OK', 9);
     return s;
   }
 

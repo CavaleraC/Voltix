@@ -142,7 +142,7 @@
       '-',
       ['Ir para a folha', [
         ...sheets.map((s) => [s.name + (s.page && s.page.title ? ' — ' + s.page.title : ''), '', () => this.showView('el', s.id), null, { check: () => this.view === 'el' && this.sheetId === s.id }]),
-        ...(plcs.length ? ['-', ...plcs.map((p) => [`${p.name} (programa do ${V.plcCpuOf(p)})`, '', () => this.showView('fbd', p.name), null, { check: () => this.view === 'fbd' && this.plcName === p.name }])] : []),
+        ...(plcs.length ? ['-', ...plcs.map((p) => [`${p.name} (${p.kind === 'hmi' ? 'tela da IHM' : 'programa'} do ${V.plcCpuOf(p)})`, '', () => this.showView('fbd', p.name), null, { check: () => this.view === 'fbd' && this.plcName === p.name }])] : []),
       ]],
       '-',
       ['Grade', 'G', () => { ed.showGrid = !ed.showGrid; this.refreshToolbar(); }, null, { check: () => !!ed.showGrid }],
@@ -471,7 +471,7 @@
       const adj = kids.splice(0); // o que sobrou: ajustes do componente
       const rot = o.type !== 'text' && !d.noRotate;
       const addr = this.view === 'el' && !d.fbd ? V.addrOf(this.curSheet(), o.x) : '';
-      const cat = d.fbd ? `Bloco do programa ${this.plcName}` : (V.cats.find((c) => c.id === d.cat) || { name: '' }).name;
+      const cat = d.hmi ? `Objeto da tela ${this.plcName}` : d.fbd ? `Bloco do programa ${this.plcName}` : (V.cats.find((c) => c.id === d.cat) || { name: '' }).name;
       P.innerHTML = this.plateHtml({
         sym: true,
         tag: d.fbd && o.props.tag ? V.normTag(o.props.tag) : d.noName ? shortName(o.type) : nm || 'sem nome', muted: !d.noName && !nm && !(d.fbd && o.props.tag),

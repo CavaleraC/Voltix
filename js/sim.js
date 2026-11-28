@@ -360,6 +360,7 @@
       if (!d || S.halt) return false;
       if (d.interact === 'momentary') { S.manual[c.props.name] = true; this.solve(); return true; }
       if (d.interact === 'hmi') { S.hmi = c.props.name; return true; }
+      if (d.interact === 'plcHmi') { S.plcHmi = c.props.name; return true; }
       if (d.dial) {
         const dir = button === 2 ? 1 : lx === undefined ? -1 : lx < (d.dialCenter || 0) ? -1 : 1;
         d.dial(c, S, dir);

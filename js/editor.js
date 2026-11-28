@@ -175,7 +175,7 @@
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     const g = {
-      c, S, on: en && (en.on || en.fault) ? en : null,
+      c, S, ctx, scale, on: en && (en.on || en.fault) ? en : null,
       line(x1, y1, x2, y2) { ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); },
       lines(pts, close) { ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); if (close) ctx.closePath(); ctx.stroke(); },
       rect(x, y, w, h, fill) { if (fill) { const f = ctx.fillStyle; ctx.fillStyle = fill; ctx.fillRect(x, y, w, h); ctx.fillStyle = f; } ctx.strokeRect(x, y, w, h); },

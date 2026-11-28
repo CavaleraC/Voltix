@@ -26,9 +26,10 @@ Para ver o que a plataforma faz, vá em **Arquivo → Abrir exemplo** e aperte *
 |---|---|
 | 🖊️ **Desenho** | 100+ componentes, fios ortogonais com saltos, várias folhas, régua de colunas e referências cruzadas (`FL.02-4`) |
 | ▶️ **Simulação** | Contatores, temporizadores, motores, curtos e proteções reagindo em tempo real |
-| 🧠 **CLP** | Cartões digitais e analógicos, com o programa em diagrama de blocos |
-| 🛡️ **Média tensão** | TC, TP, disjuntor 52, relé de proteção (50/51, 67, 27/59, 79, 86…) com IHM e oscilografia |
-| 📈 **Análise** | Coordenograma, verificação do projeto e modo de treinamento com defeitos ocultos |
+| 🧠 **CLP** | Cartões digitais e analógicos, programa em diagrama de blocos e painel de operação 7″ na simulação (teclas F1–F6, alarmes com reconhecimento, tendência e E/S) |
+| 🖥️ **Editor de IHM** | Aba **+ Tela**: telas 800 × 480 do painel com reservatórios e barras (limites vindos dos comparadores), campos de valor e de entrada, indicadores, equipamentos, botões de comando, troca de tela, lista de alarmes e tendência; na simulação a tela é operada no painel ou na própria aba |
+| 🛡️ **Média tensão** | TC, TP, disjuntor 52, relé de proteção (50/51, 67, 27/59, 79, 86…) com frente de relé (LEDs, visor e teclas), bancada de ensaio e oscilografia |
+| 📈 **Análise** | Coordenograma, verificação do projeto (inclusive textos encavalados) e modo de treinamento com defeitos ocultos |
 | 📄 **Documentação** | Carimbo, revisões, numeração de fios, régua de bornes e listas em Excel |
 | 📤 **Exportação** | DXF para AutoCAD (layouts prontos e blocos com atributos), PDF vetorial, SVG e PNG |
 
@@ -45,8 +46,13 @@ Para ver o que a plataforma faz, vá em **Arquivo → Abrir exemplo** e aperte *
 
 ## 📚 Exemplos
 
-- **QTA completo:** 8 folhas, com CLP, alarmes e lista de componentes.
+- **Partida direta, temporizador e reversão:** os circuitos básicos de comando.
+- **QTA completo:** 7 folhas, com CLP, alarmes e lista de componentes.
 - **Cubículo de MT 13,8 kV:** aplique uma falta e acompanhe o trip, o religamento e o bloqueio.
+- **Subestação 13,8 kV / 380 V:** curto calculado pela rede, partida de motor, seletividade e coordenograma.
+- **Controle de nível com CLP analógico:** transmissor 4–20 mA, comparador com histerese, indicador de painel e duas telas de IHM, Processo e Tendência (clique na CPU).
+
+Todos os exemplos abrem com descrição técnica nos equipamentos, revisão 0 no carimbo e grupos de colunas.
 
 <details>
 <summary><b>📁 Estrutura do código</b></summary>
@@ -63,7 +69,10 @@ Para ver o que a plataforma faz, vá em **Arquivo → Abrir exemplo** e aperte *
 | `js/app.js` | Interface, menus e arquivos |
 | `js/tools.js` | Ferramentas de projeto e análise |
 | `js/ui.js` | Menus, paleta e painel de propriedades |
-| `js/examples.js`, `qta.js`, `ex_cubiculo.js` | Exemplos |
+| `js/hmi.js` | IHM do relé e painel de operação do CLP |
+| `js/hmi_editor.js` | Editor de telas da IHM do CLP e seus objetos |
+| `js/overlap.js` | Verificação de textos encavalados |
+| `js/examples.js`, `qta.js`, `ex_cubiculo.js`, `ex_extra.js` | Exemplos |
 
 </details>
 

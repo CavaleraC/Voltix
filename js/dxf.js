@@ -255,7 +255,7 @@
   V.recordProject = (app, all) => {
     const keep = { sheet: app.sheetId, plc: app.plcName };
     const docs = all
-      ? [...app.project.sheets.map((s) => ['el', s]), ...app.project.plcs.map((p) => ['fbd', p])]
+      ? [...app.project.sheets.map((s) => ['el', s]), ...app.project.plcs.filter((p) => p.kind !== 'hmi').map((p) => ['fbd', p])]
       : [[app.view === 'fbd' ? 'fbd' : 'el', app.view === 'fbd' ? app.curPlc() : app.curSheet()]];
     const sheets = [];
     try {

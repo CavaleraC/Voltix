@@ -241,8 +241,13 @@
       };
       for (const s of sheets) mk(`<span class="tn">${esc(s.name)}</span>`, this.view === 'el' && this.sheetId === s.id, () => this.showView('el', s.id), (s.page.title ? s.page.title + ' · ' : '') + 'botão direito: renomear / excluir', '', { kind: 'sheet', obj: s });
       mk('+ Folha', false, () => this.addSheet(), 'Nova folha do esquema elétrico', 'add');
-      for (const p of plcs) mk(`<span class="ti plc">▦</span> <span class="tn">${esc(p.name)}</span>`, this.view === 'fbd' && this.plcName === p.name, () => this.showView('fbd', p.name), `Programa do ${V.plcCpuOf(p)} em diagrama de blocos · botão direito: renomear / excluir`, '', { kind: 'plc', obj: p });
+      for (const p of plcs) {
+        const scr = p.kind === 'hmi';
+        mk(`<span class="ti ${scr ? 'scrn' : 'plc'}">${scr ? '<svg width="13" height="11" viewBox="0 0 13 11" aria-hidden="true" style="vertical-align:-1px"><rect x=".75" y=".75" width="11.5" height="7.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4 10.2h5" stroke="currentColor" stroke-width="1.5"/></svg>' : '▦'}</span> <span class="tn">${esc(p.name)}</span>`, this.view === 'fbd' && this.plcName === p.name, () => this.showView('fbd', p.name),
+          scr ? `Tela da IHM do ${V.plcCpuOf(p)} (painel 7″) · botão direito: renomear / excluir` : `Programa do ${V.plcCpuOf(p)} em diagrama de blocos · botão direito: renomear / excluir`, '', { kind: 'plc', obj: p });
+      }
       mk('+ CLP', false, () => this.addPlc(), 'Nova folha de programa de CLP', 'add');
+      if (this.addScreen) mk('+ Tela', false, () => this.addScreen(), 'Nova tela da IHM do CLP (painel de operação 7″)', 'add');
     },
     // ---- menu de contexto das abas (folhas e programas), sem precisar abrir a folha ----
     tabMenu(item, btn, x, y) {
@@ -441,7 +446,9 @@
       ed.sel = r.hit;
       this.onSelection();
       const ct = openCT.length ? ` ${openCT.length} TC com secundário aberto (${openCT.slice(0, 4).join(', ')}${openCT.length > 4 ? '…' : ''}): ligue ou curte os bornes S.` : '';
-      this.toast((r.n ? `${r.n - (r.nb || 0)} sobreposição(ões)${r.nb ? ` e ${r.nb} componente(s) cruzando o limite de um grupo de colunas` : ''} — itens selecionados.` : 'Nenhuma sobreposição nesta folha.') + ct);
+      const nc = r.n - (r.nb || 0) - (r.nt || 0);
+      const parts = [nc && `${nc} sobreposição(ões) de componentes`, r.nt && `${r.nt} texto(s) encavalado(s)`, r.nb && `${r.nb} componente(s) cruzando o limite de um grupo de colunas`].filter(Boolean);
+      this.toast((r.n ? `${parts.join(', ')} — itens selecionados.` : 'Nenhuma sobreposição nesta folha.') + ct);
     },
     // Folha de simbologia gerada a partir dos símbolos usados no projeto (substitui a anterior, se houver)
     generateLegend() {
@@ -879,7 +886,7 @@
         return;
       }
       const d = V.defs[o.type];
-      const catName = d.fbd ? `Bloco do programa ${this.plcName}` : V.cats.find((c) => c.id === d.cat).name;
+      const catName = d.hmi ? `Objeto da tela ${this.plcName}` : d.fbd ? `Bloco do programa ${this.plcName}` : V.cats.find((c) => c.id === d.cat).name;
       let h = `<h3>${esc(d.name)}</h3><div class="sub">${esc(catName)}</div>`;
       if (!d.noName) h += `<label>Nome (identificação)</label><input type="text" id="pName" value="${esc(o.props.name)}" spellcheck="false">`;
       if (d.family) {
@@ -923,6 +930,7 @@
         h += `<label>Descrição de ${esc(tg)}</label><input type="text" id="pDesc" value="${esc((ed.doc.tags || {})[tg] || '')}" placeholder="ex.: TR-A disponível">`;
         h += `<div class="note">${{ DI: 'Entrada física: vem dos cartões DI do esquema com o nome ' + esc(this.curCpu()) + '.', DO: 'Saída física: aciona o contato do cartão DO do esquema.', M: 'Marcador interno (memória): um bloco "Escrever" define o valor e os blocos "Ler" com o mesmo nome o reutilizam, sem fio.' }[V.tagKind(tg)]}</div>`;
       }
+      if (d.hmiNote) h += `<div class="note">${d.hmiNote(o)}</div>`;
       h += this.linkNote(o, d);
       const rot = o.type !== 'text' && !d.noRotate;
       h += `<div class="row">${rot ? '<button class="btn" data-a="rot">Girar</button><button class="btn" data-a="mir">Espelhar</button>' : ''}<button class="btn danger" data-a="del">Excluir</button></div>`;
@@ -1538,7 +1546,7 @@
       const keep = { view: this.view, sheet: this.sheetId, plc: this.plcName };
       const pages = [];
       for (const s of this.project.sheets) { this.sheetId = s.id; this.ed.topo = V.buildTopo(this.ed.doc); pages.push(this.pageImage(this.ed)); }
-      for (const p of this.project.plcs) { this.plcName = p.name; this.fbd.topo = V.buildTopo(this.fbd.doc); pages.push(this.pageImage(this.fbd)); }
+      for (const p of this.project.plcs.filter((x) => x.kind !== 'hmi')) { this.plcName = p.name; this.fbd.topo = V.buildTopo(this.fbd.doc); pages.push(this.pageImage(this.fbd)); }
       this.sheetId = keep.sheet; this.plcName = keep.plc;
       this.ed.topo = V.buildTopo(this.ed.doc); this.fbd.topo = V.buildTopo(this.fbd.doc);
       this.printImages(pages);
@@ -1585,7 +1593,7 @@
       proj.stamp = V.stampOf(proj);
       const st = proj.stamp;
       let logo = st.logo || '';
-      const opts = Object.entries(V.PAGES).map(([k, v]) => `<option value="${k}" ${p.format === k ? 'selected' : ''}>${v ? v.label : 'Sem folha (área livre)'}</option>`).join('');
+      const opts = Object.entries(V.PAGES).filter(([, v]) => !v || !v.screen || doc.kind === 'hmi').map(([k, v]) => `<option value="${k}" ${p.format === k ? 'selected' : ''}>${v ? v.label : 'Sem folha (área livre)'}</option>`).join('');
       const keep = { fl: p.fl, flSkip: p.flSkip };
       p.fl = ''; p.flSkip = false;
       const autoNo = V.sheetNo(proj, doc);

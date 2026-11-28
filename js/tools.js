@@ -263,7 +263,10 @@
       // desenho: sobreposições, TC aberto, para-raios sem terra
       for (const s of sheets) {
         const r = this.findOverlaps(Object.assign({}, s, { comps: s.comps.filter((c) => !(c.type === 'text' && c.props.wno)) }));
-        if (r.n) add('Desenho', `${r.n} sobreposição(ões) de componentes${r.nb ? ` (${r.nb} cruzando grupo de colunas)` : ''}`, s, [...r.hit]);
+        if (r.n) {
+          const nc = r.n - (r.nt || 0);
+          add('Desenho', [nc && `${nc} sobreposição(ões) de componentes${r.nb ? ` (${r.nb} cruzando grupo de colunas)` : ''}`, r.nt && `${r.nt} texto(s) encavalado(s): ${r.texts.slice(0, 3).map((o) => `${o.str.slice(0, 24)} × ${o.with}`).join('; ')}${r.nt > 3 ? '…' : ''}`].filter(Boolean).join(' · '), s, [...r.hit]);
+        }
         const topo = V.buildTopo(s);
         for (const c of s.comps) {
           const conn = (i) => { const t = V.termsOf(c)[i]; return t && topo.connected.has(V.key(t.x, t.y)); };

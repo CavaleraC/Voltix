@@ -1616,7 +1616,7 @@
   const plcSt = (S, c) => S && S.cpu && S.cpu[c.props.name];
   const led = (g, x, y, on, col) => g.circle(x, y, 3, on ? col || '#22c55e' : '#e5e7eb');
   def({
-    type: 'plc_cpu', cat: 'plc', name: 'CPU do CLP (alimentação 24 Vcc)', prefix: 'CLP', plcCard: 'CPU',
+    type: 'plc_cpu', cat: 'plc', name: 'CPU do CLP (alimentação 24 Vcc)', prefix: 'CLP', plcCard: 'CPU', interact: 'plcHmi',
     terms: [[0, 0, 'L+'], [20, 0, 'M']], box: [-10, -2, 90, 52], loads: [[0, 1]],
     draw(g) {
       const on = g.on && g.on.on;
@@ -1664,12 +1664,16 @@
       type, cat: 'plc', name: `Cartão de ${n} saídas digitais a relé (DO)`, prefix: 'CLP', plcCard: 'DO', channels: n, stretch: STRETCH,
       props: { start: 1, pitch: '40' }, fields: [{ key: 'start', label: 'Primeira saída (nº)', type: 'number', min: 1 }, PITCH],
       terms(c) { const P = pitchOf(c); return [...[...Array(n).keys()].map((k) => [k * P, 0, '']), ...[...Array(n).keys()].map((k) => [k * P, 60, ''])]; },
-      box: (c) => [-20, -2, (n - 1) * pitchOf(c) + 30, 62],
+      box: (c) => [-44, -2, (n - 1) * pitchOf(c) + 30, 62],
       draw(g) {
         const P = pitchOf(g.c);
         const st = plcSt(g.S, g.c);
         const s0 = +g.c.props.start || 1;
-        g.rect(-20, 10, (n - 1) * P + 50, 40, '#fff7ed');
+        g.rect(-44, 10, (n - 1) * P + 74, 40, '#fff7ed');
+        // nome numa margem própria à esquerda: os condutores dos contatos cruzam toda a faixa de baixo
+        g.text(-40, 22, g.c.props.name || '', { size: 7, bold: true, color: '#9a3412' });
+        g.text(-40, 32, 'saídas', { size: 7, color: '#9a3412' });
+        g.text(-40, 41, 'a relé', { size: 7, color: '#9a3412' });
         for (let k = 0; k < n; k++) {
           const x = k * P, a = V.plcAddr('DO', s0 + k), on = !!(st && st.Q[a]);
           g.line(x, 0, x, 16); g.line(x, 40, x, 60);
@@ -1677,7 +1681,6 @@
           led(g, x + 12, 20, on, '#f97316');
           g.text(x + 5, 33, a, { size: 7 });
         }
-        g.text(-16, 46, `${g.c.props.name} · saídas a relé`, { size: 7, color: '#9a3412' });
       },
       conduct(c, S) {
         const st = plcSt(S, c), s0 = +c.props.start || 1, r = [];
