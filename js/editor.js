@@ -688,8 +688,14 @@
         const now = performance.now();
         const dt = Math.min(0.2, (now - this.lastTick) / 1000);
         this.lastTick = now;
-        if (!this.paused) { this.sim.step(dt); if (this.sim.S.halt) this.app.onHalt(this.sim.S.halt); }
-        this.app.onSimTick();
+        // um erro no passo da simulação pausa e avisa (antes congelava a simulação e as IHMs sem aviso)
+        try {
+          if (!this.paused) { this.sim.step(dt); if (this.sim.S.halt) this.app.onHalt(this.sim.S.halt); }
+          this.app.onSimTick();
+        } catch (err) {
+          console.error(err);
+          this.app.onHalt('Erro interno na simulação: ' + (err && err.message) + ' — recarregue a página (Ctrl+F5).');
+        }
       }, 50);
       this.app.onSelection();
       this.app.onMode();
@@ -1031,7 +1037,7 @@
       if (!target && this.mode === 'edit' && !this.doc.legend) {
         ctx.lineWidth = 1 / z;
         for (const t of this.topo.terms) {
-          if (t.opt || this.topo.connected.has(V.key(t.x, t.y))) continue;
+          if ((t.opt && !t.cmd) || this.topo.connected.has(V.key(t.x, t.y))) continue; // o borne de comando (trip) do disjuntor também mostra o ponto
           ctx.strokeStyle = '#dc2626'; ctx.beginPath(); ctx.arc(t.x, t.y, 2.2, 0, Math.PI * 2); ctx.stroke();
         }
       }

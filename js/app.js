@@ -1255,7 +1255,7 @@
       h += `</div><div class="relp-cap" id="relCap" data-rest="${esc(rest)}">${esc(rest)}</div>`;
       const fields = d.fields.filter((f) => f.relay && on.has(f.relay));
       const order = V.ANSI.map((a) => a[0]).filter((f) => on.has(f));
-      const plain = order.filter((f) => !fields.some((x) => x.relay === f));
+      const plain = order.filter((f) => f !== '86' && !fields.some((x) => x.relay === f));
       if (fields.length) h += `<p class="relp-note">Correntes em ampères no primário; tensões em % da nominal.</p>`;
       for (const f of order) {
         const fl = fields.filter((x) => x.relay === f);
@@ -1273,6 +1273,14 @@
         }
         if (fl.some((x) => /^c51/.test(x.key))) h += `<div class="relp-hint" data-hint="${f}"></div>`;
         h += `</section>`;
+      }
+      // matriz do 86: quais atuações travam o fechamento até o rearme
+      if (on.has('86')) {
+        const cur = V.rel86(o.props), NT = new Set(['79', '86', '50BF', '74TC', '25']);
+        const opts = [...order.filter((f) => !NT.has(f)).map((f) => [f, name[f]]), ['ext', V.REL_86_X.ext], ...(on.has('79') ? [['79LO', V.REL_86_X['79LO']]] : [])];
+        h += `<section class="relp-set"><header><i>86</i><span>Atuações que travam o 86</span></header>
+          <div class="checks">${opts.map(([k, t]) => `<label class="chk"><input type="checkbox" data-chk="l86" data-v="${esc(k)}" ${cur.includes(k) ? 'checked' : ''}> <b>${esc(k === '79LO' ? '79' : k === 'ext' ? 'BI' : k)}</b> ${esc(t)}</label>`).join('')}</div>
+          <p class="relp-note">Sem marca, a função abre o disjuntor e o fechamento fica livre. O 86 só rearma quando a condição que o atuou desaparece; sem alimentação auxiliar ele se desfaz.</p></section>`;
       }
       if (plain.length) h += `<p class="relp-note">${plain.join(', ')}: sem ajustes — ${plain.length === 1 ? 'atua' : 'atuam'} pela lógica do relé${plain.includes('25') ? ' (25 é só desenho)' : ''}.</p>`;
       return h + '</div>';

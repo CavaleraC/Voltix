@@ -53,6 +53,7 @@
     ['r', 'Tensão', (R) => grpOn(R, 'volt')],
     ['r', 'Frequência', (R) => grpOn(R, 'freq')],
     ['y', 'Religamento 79', (R) => R.ar && R.ar.st && R.ar.st !== 'pronto'],
+    ['r', 'Bloqueio 79 (LO)', (R) => R.arLO],
     ['r', 'Bloqueio 86', (R) => R.lock],
     ['y', 'Alarme', (R) => (R.st['74TC'] && R.st['74TC'].op) || R.th >= 0.9 || (R.bf && R.bf.op)],
   ];
@@ -89,7 +90,7 @@
       const top = Math.max(0, Math.min(P.cur - 3, fs.length - 6));
       const rows = fs.slice(top, top + 6).map((f, i) => {
         const s = R.st[f] || {}, k = top + i;
-        const state = s.ns ? '—' : s.op || (R.flags[f] && f !== '79') ? 'ATUOU' : s.pk ? 'PARTIDA ' + Math.round((s.acc || 0) * 100) + '%' : 'normal';
+        const state = s.ns ? '—' : f === '79' && R.arLO ? 'BLOQ. (79 LO)' : f === '86' && R.lock ? 'BLOQUEADO' : s.op || (R.flags[f] && f !== '79') ? 'ATUOU' : s.pk ? 'PARTIDA ' + Math.round((s.acc || 0) * 100) + '%' : 'normal';
         const bar = s.pk && !s.op ? ' ' + '▮'.repeat(Math.round((s.acc || 0) * 8)) + '▯'.repeat(8 - Math.round((s.acc || 0) * 8)) : '';
         return { sel: k === P.cur, t: pad(f, 6) + pad(state, 13) + bar };
       });

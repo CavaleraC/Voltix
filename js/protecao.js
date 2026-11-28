@@ -343,6 +343,8 @@
   // ======================= LÓGICA DO RELÉ =======================
   const OC = ['50', '51', '50N', '51N', '50G', '51V', '67', '67N'];
   const NOTRIP = new Set(['74TC', '50BF', '79', '86', '25']);
+  // o 86 (saída de rearme manual) trava conforme a matriz do relé (V.rel86): por padrão disparos por falta,
+  // disparo externo e o último disparo do 79; subtensão, sobretensão, frequência etc. abrem o DJ sem travar
   const GRP = { ph: ['50', '51', '51V', '46', '67'], gnd: ['50N', '51N', '50G', '67N'], volt: ['27', '59', '59N', '47'], freq: ['81U', '81O'], other: ['32', '37', '49'] };
   const curveT = (curve, tms, m) => {
     const c = String(curve || '');
@@ -409,13 +411,34 @@
       R.trend.push({ t: S.t, I: (M.Iph || [0, 0, 0]).slice(), V: M.Vll ? M.Vll.slice() : null, bi: (R.biPrev || []).slice(), bo: (R.bo || []).slice(), trip: !!R.trip });
       if (R.trend.length > 600) R.trend.splice(0, R.trend.length - 600);
       if (!ok) {
+        // sem alimentação auxiliar a saída de rearme manual (86) se desfaz; os LEDs memorizados permanecem
+        if (R.lock) { R.lock = false; R.lockLost = true; }
+        R.ar = { st: 'pronto', shot: 0, t: 0 };
         R.st = {}; R.trip = false; R.tripPrev = false; R.bo = L.idx.bo.map(() => false); R.cmd = { open: 0, close: 0 }; R.req = {};
         R.biPrev = biOn; continue;
       }
       const closed = hasBi('s52a') ? bi('s52a') : hasBi('s52b') ? !bi('s52b') : null;
-      R.closed = closed;
+      // disjuntores comandados pelo borne DJ do símbolo de funções (linha de trip)
+      const TU = fs ? tripUF(sim) : null, troot = fs ? TU.f(fs.id + ':0') : null;
+      const linked = fs ? comps.filter((c) => { const d = V.defs[c.type]; return d && d.cmdTerm !== undefined && TU.f(c.id + ':' + d.cmdTerm) === troot; }) : [];
+      // estado do disjuntor: pela BI 52a/52b; sem ela, pelo próprio disjuntor ligado à linha de trip
+      const brk = closed !== null ? closed : linked.length ? linked.every((c) => V.dev(S, c).on !== false) : null;
+      R.closed = brk;
+      const L86 = new Set(V.rel86(F));
+      if (R.lockLost) { R.lockLost = false; ev('alimentação auxiliar restabelecida: o 86 desfez-se na falta de alimentação (volta a travar só se a condição persistir)'); }
+      // 79 LO: o fechamento manual (DJ passa de aberto a fechado fora do ciclo do 79) desfaz o bloqueio do religamento
+      if (R.arLO && brk === true && R.brkPrev === false) { R.arLO = false; ev('79 — bloqueio do religamento desfeito pelo fechamento manual'); }
+      R.brkPrev = brk;
       // pedidos da IHM e comandos por BI
-      if (R.req.reset || biRise('reset')) { if (R.lock || Object.keys(R.flags).length) ev('rearme: 86 e LEDs restabelecidos'); R.lock = false; R.flags = {}; R.tripLatch = false; R.ar = { st: 'pronto', shot: 0, t: 0 }; }
+      if (R.req.reset || biRise('reset')) {
+        // o 86 não rearma enquanto a condição que o atuou estiver presente
+        const held = [...L86].filter((f) => (f === 'ext' ? bi('ext') : R.st[f] && R.st[f].op));
+        const any = R.lock || R.arLO || Object.keys(R.flags).length;
+        if (R.lock && held.length) ev('rearme: LEDs apagados, mas o 86 continua BLOQUEADO — condição ainda presente (' + held.map((f) => (f === 'ext' ? 'disparo externo' : f)).join(', ') + ')');
+        else if (any) ev('rearme: 86 e LEDs restabelecidos' + (R.arLO ? ', 79 desbloqueado' : '') + (R.closed === false ? ' — o disjuntor segue aberto: feche pela tecla I' : ''));
+        if (!held.length) R.lock = false;
+        R.flags = {}; R.tripLatch = false; R.arLO = false; R.ar = { st: 'pronto', shot: 0, t: 0 };
+      }
       const block = bi('blk');
       const { Iph, Imax, In, Ig, I2, Vp, vn } = M;
       const hasV = !!Vp && !!vn, Vnll = vn ? vn * SQ3 : 0;
@@ -491,29 +514,38 @@
       }
       for (const f of opNow) if (NOTRIP.has(f)) ev(`${f} atuou (${R.st[f].info})`);
       // 79 — religamento automático (só para disparos de sobrecorrente)
-      const AR = R.ar, shots = +F.n79 || 1, open = closed === null ? Imax < 0.5 : !closed;
-      let final = false;
+      const AR = R.ar, shots = +F.n79 || 1, open = brk === null ? Imax < 0.5 : !brk;
+      // m86: o disparo vem de uma atuação marcada na matriz do 86; lo79: o 79 encerrou o ciclo sem sucesso (79 LO)
+      const m86 = (ext && L86.has('ext')) || protOps.some((f) => L86.has(f));
+      let lock86 = false, lo79 = false;
       if (tripRise) {
-        const arOn = funcs.has('79') && !bi('blk79'), oc = protOps.some((f) => OC.includes(f));
+        const arOn = funcs.has('79') && !bi('blk79') && !R.arLO, oc = protOps.some((f) => OC.includes(f));
         if (arOn && oc && !R.lock && AR.shot < shots) { AR.st = 'aguardando abertura'; AR.t = 0; }
         else {
-          final = true;
-          if (funcs.has('79') && AR.shot > 0) ev(`79 — religamento sem sucesso: disparo definitivo após ${AR.shot} religamento(s)`);
+          // disparo dentro do ciclo do 79 (depois de religar): quem decide o 86 é o 79 LO; fora do ciclo, a matriz
+          if (funcs.has('79') && AR.shot > 0) { lo79 = true; ev(`79 — religamento sem sucesso: disparo definitivo após ${AR.shot} religamento(s)`); }
+          else lock86 = m86;
+          if (!lock86 && !lo79 && funcs.has('86')) ev(R.lock ? 'disparo com o 86 já travado' : 'disparo sem bloqueio 86 (atuação não marcada na matriz do 86): feche o disjuntor pela tecla I quando a condição normalizar');
           AR.st = 'pronto'; AR.shot = 0;
         }
       }
       if (AR.st === 'aguardando abertura') {
         AR.t += dt;
         if (!trip && open) { AR.st = 'tempo morto'; AR.t = 0; ev(`79 — tempo morto iniciado (${set('dt79')} s)`); }
-        else if (AR.t > 3) { AR.st = 'pronto'; AR.shot = 0; final = true; ev('79 — disjuntor não abriu: religamento cancelado'); }
+        else if (AR.t > 3) { AR.st = 'pronto'; AR.shot = 0; lo79 = true; ev('79 — disjuntor não abriu: religamento cancelado'); }
       } else if (AR.st === 'tempo morto') {
         AR.t += dt;
         if (AR.t >= set('dt79')) { AR.shot++; AR.st = 'recuperação'; AR.t = 0; R.cmd.close = 0.3; ev(`79 — RELIGAMENTO ${AR.shot}/${shots}`); }
       } else if (AR.st === 'recuperação') {
         AR.t += dt;
-        if (AR.t >= set('tr79')) { AR.st = 'pronto'; AR.shot = 0; ev('79 — religamento bem-sucedido (tempo de recuperação concluído)'); }
+        // o pulso de fechamento já passou e o disjuntor continua aberto: o religamento falhou
+        if (brk === false && AR.t >= 0.6) { AR.st = 'pronto'; AR.shot = 0; lo79 = true; ev('79 — disjuntor não fechou no religamento: ciclo encerrado (verifique a saída "Liga o disjuntor" ou a linha de trip)'); }
+        else if (AR.t >= set('tr79')) { AR.st = 'pronto'; AR.shot = 0; ev('79 — religamento bem-sucedido (tempo de recuperação concluído)'); }
       }
-      if (final && funcs.has('86') && !R.lock) { R.lock = true; ev('86 — BLOQUEIO atuado: rearme necessário para fechar o disjuntor'); }
+      if (lo79) { R.arLO = true; ev('79 LO — religamento bloqueado: desfaz com o fechamento manual do disjuntor ou o rearme'); }
+      const to86 = lock86 || (lo79 && L86.has('79LO'));
+      if (to86 && funcs.has('86') && !R.lock) { R.lock = true; R.lockBy = lock86 ? protOps.concat(ext ? ['disparo externo'] : []).join(', ') : '79 LO'; ev(`86 — BLOQUEIO atuado (${R.lockBy}): rearme necessário para fechar o disjuntor`); }
+      else if (lo79 && !to86 && funcs.has('86')) ev('79 LO sem 86 (último disparo do 79 não marcado na matriz): o fechamento manual está liberado');
       // 50BF — falha de disjuntor
       if (funcs.has('50BF')) {
         const st = R.st['50BF'] || (R.st['50BF'] = { acc: 0, op: false });
@@ -524,8 +556,8 @@
         } else { R.bf.t = 0; R.bf.op = st.op = st.pk = false; st.acc = 0; }
         st.info = R.bf.op ? 'disjuntor não abriu' : trip ? `aguardando abertura (${R.bf.t.toFixed(2)} s)` : 'normal';
       }
-      if (funcs.has('79')) R.st['79'] = { info: AR.st + (AR.shot ? ` · religamento ${AR.shot}/${shots}` : ''), pk: AR.st !== 'pronto', op: false };
-      if (funcs.has('86')) R.st['86'] = { info: R.lock ? 'BLOQUEADO — rearme pela IHM ou BI' : 'rearmado', op: R.lock, pk: false };
+      if (funcs.has('79')) R.st['79'] = { info: R.arLO ? 'BLOQUEADO (79 LO): feche o DJ ou rearme' : AR.st + (AR.shot ? ` · religamento ${AR.shot}/${shots}` : ''), pk: AR.st !== 'pronto', op: false, lo: !!R.arLO };
+      if (funcs.has('86')) R.st['86'] = { info: R.lock ? `BLOQUEADO (${R.lockBy || 'disparo'}) — rearme pela IHM ou BI` : 'rearmado', op: R.lock, pk: false };
       // comandos de abertura/fechamento (IHM e BIs)
       const doClose = (src) => {
         if (R.lock) { ev(`fechamento (${src}) BLOQUEADO pelo 86`); return; }
@@ -539,25 +571,25 @@
       const grp = (g) => GRP[g].some((f) => R.st[f] && R.st[f].op);
       const BOF = {
         trip: () => trip || R.cmd.open > 0, close: () => R.cmd.close > 0 && !trip && !R.lock, lock: () => R.lock, rel: () => !R.lock, alarm: () => alarm, ok: () => true,
-        bf: () => R.bf.op, ar: () => AR.st !== 'pronto', ph: () => grp('ph'), gnd: () => grp('gnd'), volt: () => grp('volt'), freq: () => grp('freq'), other: () => grp('other'),
+        bf: () => R.bf.op, ar: () => AR.st !== 'pronto', lo79: () => !!R.arLO, ph: () => grp('ph'), gnd: () => grp('gnd'), volt: () => grp('volt'), freq: () => grp('freq'), other: () => grp('other'),
       };
       const boFn = L.idx.bo.map((_, k) => V.relKey(V.REL_BO, P['bo' + (k + 1)]));
       const bo = boFn.map((f) => (BOF[f] ? !!BOF[f]() : false));
       bo.forEach((on, k) => { if (on !== !!R.bo[k] && boFn[k] !== 'ok' && boFn[k] !== 'rel') ev(`BO${k + 1} (${V.REL_BO[boFn[k]]}) ${on ? 'FECHOU' : 'abriu'}`); });
       R.bo = bo; R.boFn = boFn;
       // linha de trip (tracejada) do símbolo de funções: abre todos os disjuntores ligados a ela
+      // também leva o fechamento (religamento 79 e "Fechar DJ" da IHM) aos disjuntores sem bobina de fechamento própria
       if (fs) {
-        const TU = tripUF(sim), root = TU.f(fs.id + ':0'), out = trip || R.cmd.open > 0;
+        const out = trip || R.cmd.open > 0, shut = !out && R.cmd.close > 0 && !R.lock;
         R.tripTo = [];
-        for (const c of comps) {
-          const d = V.defs[c.type];
-          if (!d || d.cmdTerm === undefined || TU.f(c.id + ':' + d.cmdTerm) !== root) continue;
+        for (const c of linked) {
           R.tripTo.push(c.props.name);
-          if (!out) continue;
           const dv = V.dev(S, c);
-          if (dv.on !== false) { dv.on = false; ev(`linha de trip → ${c.props.name} ABRIU`); }
+          if (out) { if (dv.on !== false) { dv.on = false; ev(`linha de trip → ${c.props.name} ABRIU`); } continue; }
+          const ownCoil = comps.some((k) => V.defs[k.type] && V.defs[k.type].cbCoil === 'close' && k.props.name === c.props.name);
+          if (shut && !ownCoil && dv.on === false) { dv.on = true; ev(`linha de trip → ${c.props.name} FECHOU (comando de fechamento)`); }
         }
-        if (out && R.tripTo.length) for (const w of sim.doc.wires) if (w.trip && TU.f(w.id) === root) S.tripOn.add(w.id);
+        if (out && R.tripTo.length) for (const w of sim.doc.wires) if (w.trip && TU.f(w.id) === troot) S.tripOn.add(w.id);
       }
       R.cmd.open = Math.max(0, R.cmd.open - dt); R.cmd.close = Math.max(0, R.cmd.close - dt);
       R.biPrev = biOn;
@@ -591,7 +623,7 @@
     if (!R.hasBox) return '<div class="note warn">Este relé ainda não tem a <b>caixa de bornes</b> (Relé de proteção — caixa de bornes) com o mesmo nome. É nela que ficam a alimentação auxiliar e as entradas de corrente (IL) e de tensão (V).</div>';
     const M = R.meas || {}, ar = R.ar || {};
     const anyPk = Object.values(R.st).some((s) => s.pk);
-    let h = `<div class="hled-row">${led(R.ok, 'g', 'Relé OK')}${led(R.ok && anyPk, 'y', 'Partida')}${led(R.ok && (R.trip || R.tripLatch), 'r', 'TRIP')}${led(R.ok && R.lock, 'r', '86')}${led(R.ok && ar.st && ar.st !== 'pronto', 'y', '79')}${led(R.ok && R.closed === true, 'r', 'DJ fechado')}${led(R.ok && R.closed === false, 'g', 'DJ aberto')}</div>`;
+    let h = `<div class="hled-row">${led(R.ok, 'g', 'Relé OK')}${led(R.ok && anyPk, 'y', 'Partida')}${led(R.ok && (R.trip || R.tripLatch), 'r', 'TRIP')}${led(R.ok && R.lock, 'r', '86')}${led(R.ok && ar.st && ar.st !== 'pronto', 'y', '79')}${led(R.ok && R.arLO, 'r', '79 LO')}${led(R.ok && R.closed === true, 'r', 'DJ fechado')}${led(R.ok && R.closed === false, 'g', 'DJ aberto')}</div>`;
     if (!R.ok) return h + `<div class="hmi-lcd off">${esc(R.why || 'relé desligado')}</div>`;
     const row = (a, b, c) => `<tr><td>${a}</td><td>${b}</td><td>${c || ''}</td></tr>`;
     const Ip = M.Ip || [Z, Z, Z], kC = M.kCT;

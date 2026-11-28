@@ -72,18 +72,23 @@
     T(1000, 740, '• clique no relé R1 (aqui ou na FL.02) para abrir a IHM;', 9);
     T(1000, 756, '• clique em FT1 para aplicar/eliminar a falta (tipo e natureza nas propriedades);', 9);
     T(1000, 772, '• clique em DJ1 para abrir/fechar o disjuntor manualmente;', 9);
-    T(1000, 788, '• na IHM: abrir/fechar DJ, rearme do 86, tensão, frequência e carga do ensaio.', 9);
+    T(1000, 788, '• IHM: O/I abrem/fecham o DJ; Rearme (ou S1 na FL.02) só libera o 86 (feche com I); S2 bloqueia o 79.', 9);
     return s;
   }
 
   // ---------------- FL.02 — comando e proteção ----------------
   function fl02() {
-    const { s, C, W, T } = sheet('FL.02', 'Comando — relé de proteção, abertura e fechamento do disjuntor DJ1');
+    const sh = sheet('FL.02', 'Comando — relé de proteção, abertura e fechamento do disjuntor DJ1'), s = sh.s;
+    // folha deslocada 60 à direita: espaço para S1/S2 longe da margem
+    const DX = 60, C = (t, x, y, ...r) => sh.C(t, x + DX, y, ...r), T = (x, y, ...r) => sh.T(x + DX, y, ...r);
+    const W = (...pts) => sh.W(...pts.map(([x, y]) => [x + DX, y]));
+    const BO = V.REL_BO;
     C('src_p', 100, 60, '', BAT);
-    W([100, 80], [1000, 80]);
+    W([60, 80], [100, 80]); W([100, 80], [1000, 80]);
     C('src_m', 100, 700, '', BAT, 2);
-    W([100, 680], [1000, 680]);
-    C('rele_c', 300, 100, 'R1');
+    W([100, 680], [1100, 680]);
+    // 6 saídas: BO3 = fechamento liberado (contato do 86, em série com a BF), BO4–BO6 = sinalização
+    C('rele_c', 300, 100, 'R1', { nBO: '6', bo3: BO.rel, bo4: BO.lock, bo5: BO.alarm, bo6: BO.ok });
     // alimentação auxiliar
     W([180, 80], [180, 170], [300, 170]);
     W([300, 190], [160, 190], [160, 680]);
@@ -92,6 +97,16 @@
     C('aux52_no', 220, 100, 'DJ1');
     W([220, 160], [220, 230], [300, 230]);
     W([300, 250], [160, 250]);
+    // BI2 = rearme do 86 (botoeira S1, na porta do cubículo)
+    W([120, 80], [120, 100]);
+    C('pb_no', 120, 100, 'S1');
+    W([120, 160], [120, 270], [300, 270]);
+    W([300, 290], [160, 290]);
+    // BI3 = bloqueio do 79 (chave seletora S2: fechada = religamento bloqueado)
+    W([60, 80], [60, 100]);
+    C('sel_no', 60, 100, 'S2');
+    W([60, 160], [60, 310], [300, 310]);
+    W([300, 330], [160, 330]);
     // entradas de tensão (secundários dos TPs, FL.01)
     [['VA', 370], ['VB', 410], ['VC', 450]].forEach(([lb, y]) => { W([240, y], [300, y]); C('netlabel', 240, y, lb, { ref: 'FL.01' }, 0, true); });
     // neutro dos TPs: retornos de V1–V3 unidos
@@ -99,27 +114,37 @@
     W([280, 390], [280, 470]); W([280, 470], [280, 530], [240, 530]);
     C('netlabel', 240, 530, 'VN', { ref: 'FL.01' }, 0, true);
     // entradas de corrente (secundários dos TCs, ligação residual: saídas unidas ao neutro dos TCs)
-    [['IA', 390], ['IB', 430], ['IC', 470]].forEach(([lb, y]) => { W([560, y], [620, y]); C('netlabel', 620, y, lb, { ref: 'FL.01' }); });
-    // ligação residual: saídas de IL1–IL3 unidas ao neutro (estrela) dos TCs
-    for (const y of [410, 450, 490]) W([560, y], [580, y]);
-    W([580, 410], [580, 550], [620, 550]);
-    C('netlabel', 620, 550, 'IN', { ref: 'FL.01' });
+    [['IA', 430], ['IB', 470], ['IC', 510]].forEach(([lb, y]) => { W([560, y], [620, y]); C('netlabel', 620, y, lb, { ref: 'FL.01' }); });
+    for (const y of [450, 490, 530]) W([560, y], [580, y]);
+    W([580, 450], [580, 590], [620, 590]);
+    C('netlabel', 620, 590, 'IN', { ref: 'FL.01' });
     // BO1 = TRIP → 52a → bobina de abertura
     W([640, 80], [640, 170], [560, 170]);
-    W([560, 190], [820, 190], [820, 220]);
-    C('aux52_no', 820, 220, 'DJ1');
-    W([820, 280], [820, 320]);
-    C('cb_trip', 820, 320, 'DJ1', VCC);
-    W([820, 360], [820, 680]);
-    // BO2 = fechamento (comando da IHM/BI e religamento 79) → bobina de fechamento
+    W([560, 190], [1100, 190], [1100, 220]);
+    C('aux52_no', 1100, 220, 'DJ1');
+    W([1100, 280], [1100, 320]);
+    C('cb_trip', 1100, 320, 'DJ1', VCC);
+    W([1100, 360], [1100, 680]);
+    // BO2 = fechamento (comando da IHM/BI e religamento 79) → BO3 (86 rearmado) → bobina de fechamento
     W([600, 80], [600, 210], [560, 210]);
-    W([560, 230], [720, 230], [720, 260]);
-    C('cb_close', 720, 260, 'DJ1', VCC);
-    W([720, 300], [720, 680]);
-    T(880, 250, 'BA = bobina de abertura', 9);
-    T(880, 266, 'BF = bobina de fechamento', 9);
-    T(880, 282, '52a em série com a BA', 9);
-    T(300, 612, 'BI2 = rearme do 86 (aqui pela IHM) · BI3 = bloqueio do 79 (livre)\nBO3 = 86 atuado · BO4 = alarme · BO5 = relé OK', 9);
+    W([560, 230], [580, 230], [580, 250], [560, 250]);
+    W([560, 270], [1000, 270], [1000, 300]);
+    C('cb_close', 1000, 300, 'DJ1', VCC);
+    W([1000, 340], [1000, 680]);
+    // sinalização: comuns de BO4–BO6 no positivo; cada saída acende um sinaleiro
+    W([600, 210], [600, 370], [560, 370]);
+    W([600, 290], [560, 290]);
+    W([600, 330], [560, 330]);
+    [[310, 820, 'H1', 'vermelha'], [350, 760, 'H2', 'amarela'], [390, 700, 'H3', 'verde']].forEach(([y, x, nm, color]) => {
+      W([560, y], [x, y], [x, 600]);
+      C('lamp', x, 600, nm, { color });
+      W([x, 640], [x, 680]);
+    });
+    // legenda abaixo do negativo
+    T(400, 720, 'BA = bobina de abertura (52a em série) · BF = bobina de fechamento', 9);
+    T(400, 736, 'BO3 (fechamento liberado = 86 rearmado) em série com a BF: com o 86 atuado o DJ não fecha', 9);
+    T(400, 752, 'S1 = rearme do 86 (BI2) · S2 = bloqueio do 79 (BI3, fechada = religamento bloqueado)', 9);
+    T(400, 768, 'H1 = 86 atuado · H2 = alarme · H3 = relé OK (watchdog)', 9);
     return s;
   }
 

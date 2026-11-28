@@ -1437,6 +1437,11 @@
     ['Frequência', ['81U', '81O']],
     ['Lógica e supervisão', ['79', '86', '50BF', '74TC', '25']],
   ];
+  // matriz do 86 (saída de rearme manual): o que trava o fechamento até o rearme
+  // padrão: disparos por falta (sobrecorrente, direcional, sequência negativa), disparo externo e o último disparo do 79
+  V.REL_86_DEF = ['50', '51', '50N', '51N', '50G', '51V', '67', '67N', '46', 'ext', '79LO'];
+  V.REL_86_X = { ext: 'Disparo externo (BI)', '79LO': 'Último disparo do 79 (religamento sem sucesso)' };
+  V.rel86 = (P) => (Array.isArray(P.l86) ? P.l86 : V.REL_86_DEF);
   const relHas = (f) => (P) => (P.funcs || []).includes(f);
   const REL_DEF = (V.REL_DEF = {});
   const relFields = [
@@ -1468,7 +1473,7 @@
         const x = 20 + 30 * (k % 4), y = 40 + 30 * Math.floor(k / 4), f = fs[k];
         const st = f && R && R.st && R.st[f];
         const red = R && R.ok && ((st && st.op) || (R.flags && R.flags[f]) || (f === '86' && R.lock));
-        const fill = red ? '#fca5a5' : st && st.pk ? '#fde68a' : f === '79' && R && R.ar && R.ar.st !== 'pronto' ? '#fde68a' : null;
+        const fill = red ? '#fca5a5' : st && st.pk ? '#fde68a' : f === '79' && R && R.ok && R.arLO ? '#fca5a5' : f === '79' && R && R.ar && R.ar.st !== 'pronto' ? '#fde68a' : null;
         g.circle(x, y, 12, fill);
         if (f) g.text(x, y, f, { size: f.length > 3 ? 6 : 7.5, bold: true, align: 'center' });
       }
@@ -1479,14 +1484,14 @@
   // caixa de bornes de comando: BO, BI, entradas de tensão e corrente, alimentação e comunicação
   const BO = (V.REL_BO = {
     none: '— (não usada)', trip: 'TRIP — abre o disjuntor', close: 'Liga o disjuntor (comando / religamento)', lock: '86 — bloqueio atuado',
-    rel: 'Fechamento liberado (86 rearmado)', alarm: 'Alarme', ok: 'Relé OK (watchdog)', bf: '50BF — redisparo a montante', ar: '79 — religamento em curso',
+    rel: 'Fechamento liberado (86 rearmado)', alarm: 'Alarme', ok: 'Relé OK (watchdog)', bf: '50BF — redisparo a montante', ar: '79 — religamento em curso', lo79: '79 — bloqueio do religamento (79 LO)',
     ph: 'Atuação de fase (50/51/51V/46/67)', gnd: 'Atuação de neutro/terra (50N/51N/50G/67N)', volt: 'Atuação de tensão (27/59/59N/47)', freq: 'Atuação de frequência (81U/81O)', other: 'Atuação 32 / 37 / 49',
   });
   const BI = (V.REL_BI = {
     none: '— (não usada)', s52a: 'Estado do DJ — fechado (52a)', s52b: 'Estado do DJ — aberto (52b)', reset: 'Rearme do 86 e dos LEDs', blk79: 'Bloqueio do 79',
     open: 'Comando: abrir o DJ', close: 'Comando: fechar o DJ', ext: 'Disparo externo', tcs: 'Supervisão do circuito de disparo (74TC)', blk: 'Bloqueio das proteções',
   });
-  const BO_SHORT = { none: '', trip: 'TRIP', close: 'LIGA DJ', lock: '86 ATUADO', rel: 'FECH. LIBERADO', alarm: 'ALARME', ok: 'RELÉ OK', bf: '50BF', ar: '79 EM CURSO', ph: 'ATUAÇÃO FASE', gnd: 'ATUAÇÃO N/T', volt: 'ATUAÇÃO TENSÃO', freq: 'ATUAÇÃO 81', other: 'ATUAÇÃO 32/37/49' };
+  const BO_SHORT = { none: '', trip: 'TRIP', close: 'LIGA DJ', lock: '86 ATUADO', rel: 'FECH. LIBERADO', alarm: 'ALARME', ok: 'RELÉ OK', bf: '50BF', ar: '79 EM CURSO', lo79: '79 BLOQUEADO', ph: 'ATUAÇÃO FASE', gnd: 'ATUAÇÃO N/T', volt: 'ATUAÇÃO TENSÃO', freq: 'ATUAÇÃO 81', other: 'ATUAÇÃO 32/37/49' };
   const BI_SHORT = { none: '', s52a: 'DJ FECHADO (52a)', s52b: 'DJ ABERTO (52b)', reset: 'REARME 86', blk79: 'BLOQUEIO 79', open: 'ABRIR DJ', close: 'FECHAR DJ', ext: 'DISPARO EXTERNO', tcs: '74TC', blk: 'BLOQUEIO PROT.' };
   V.relKey = (map, txt) => Object.keys(map).find((k) => map[k] === txt) || 'none';
   const T_BO = [['B2', 'B4'], ['B6', 'B8'], ['B10', 'B12'], ['B14', 'B16'], ['B18', 'B20'], ['B1', 'B3'], ['B5', 'B7'], ['C1', 'C3']];

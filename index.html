@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Voltix — Esquemas elétricos e simulação</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%230f172a'/%3E%3Cpath d='M13.5 3 6 13.5h5L9.5 21 18 10h-5z' fill='%23f59e0b'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/style.css" />
+  <script>document.write('<link rel="stylesheet" href="css/style.css?v=' + Date.now() + '" />');</script>
 </head>
 <body>
   <div id="app">
@@ -43,22 +43,12 @@
   <div id="toast"></div>
   <input type="file" id="fileInput" accept=".vtx,.json" hidden />
 
-  <script src="js/core.js"></script>
-  <script src="js/library.js"></script>
-  <script src="js/fbd.js"></script>
-  <script src="js/sim.js"></script>
-  <script src="js/protecao.js"></script>
-  <script src="js/editor.js"></script>
-  <script src="js/dxf.js"></script>
-  <script src="js/examples.js"></script>
-  <script src="js/qta.js"></script>
-  <script src="js/ex_cubiculo.js"></script>
-  <script src="js/app.js"></script>
-  <script src="js/tools.js"></script>
-  <script src="js/ui.js"></script>
-  <script src="js/ex_extra.js"></script>
-  <script src="js/overlap.js"></script>
-  <script src="js/hmi.js"></script>
-  <script src="js/hmi_editor.js"></script>
+  <!-- scripts com carimbo de versão: o navegador nunca mistura arquivos novos e antigos do cache -->
+  <script>
+    (function () {
+      var v = Date.now(), js = ['core', 'library', 'fbd', 'sim', 'protecao', 'editor', 'dxf', 'examples', 'qta', 'ex_cubiculo', 'app', 'tools', 'ui', 'ex_extra', 'overlap', 'hmi', 'hmi_editor'];
+      for (var k = 0; k < js.length; k++) document.write('<script src="js/' + js[k] + '.js?v=' + v + '"><\/script>');
+    })();
+  </script>
 </body>
 </html>

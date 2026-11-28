@@ -34,7 +34,7 @@
     const d = V.defs[c.type];
     return (typeof d.terms === 'function' ? d.terms(c) : d.terms).map((t, i) => {
     const [x, y] = V.xf(c, t[0], t[1]);
-    return { x, y, i, label: t[2], node: c.id + ':' + i, opt: !!(d.optTerms && d.optTerms.includes(i)) };
+    return { x, y, i, label: t[2], node: c.id + ':' + i, opt: !!(d.optTerms && d.optTerms.includes(i)), cmd: d.cmdTerm === i };
     });
   };
 
