@@ -81,11 +81,12 @@
     W([XF + 20, 950], [XF + 20, 1008], [XF + 80, 1008]);
     // geral de saída e distribuição
     C('dtm4', BX, 800, 'QG', { In: 250, desc: D.QG });
+    // distribuição em y 880–910: acima da fileira de bornes de Q5/Q6 (y 920) — um fio passando sobre os bornes os uniria
     for (let i = 0; i < 4; i++) {
-      W([BX + 20 * i, 870], [BX + 20 * i, 890 + 10 * i]);
-      W([BX - 20 + 20 * i, 890 + 10 * i], [BX + 140 + 20 * i, 890 + 10 * i]);
-      W([BX - 20 + 20 * i, 890 + 10 * i], [BX - 20 + 20 * i, 920]);
-      W([BX + 140 + 20 * i, 890 + 10 * i], [BX + 140 + 20 * i, 920]);
+      W([BX + 20 * i, 870], [BX + 20 * i, 880 + 10 * i]);
+      W([BX - 20 + 20 * i, 880 + 10 * i], [BX + 140 + 20 * i, 880 + 10 * i]);
+      W([BX - 20 + 20 * i, 880 + 10 * i], [BX - 20 + 20 * i, 920]);
+      W([BX + 140 + 20 * i, 880 + 10 * i], [BX + 140 + 20 * i, 920]);
     }
     C('dtm4', BX - 20, 920, 'Q5', { In: 100, desc: D.Q56 });
     C('dtm4', BX + 140, 920, 'Q6', { In: 100, desc: D.Q56 });
