@@ -60,27 +60,27 @@
     W([540, 650], [540, 710], [1500, 710]);
     // saídas: motor da bomba (com cabo), cargas gerais e ponto de falta para ensaio
     const feeder = (x, name, props) => {
-      W([x, 670], [x, 740]); W([x + 20, 690], [x + 20, 740]); W([x + 40, 710], [x + 40, 740]);
-      C('dtm3', x, 740, name, props);
+      W([x, 670], [x, 720]); W([x + 20, 690], [x + 20, 720]); W([x + 40, 710], [x + 40, 720]);
+      C('dtm3', x, 720, name, props);
     };
     feeder(720, 'Q1', { In: 125, curve: 'D' });
-    W3(W, 720, 810, 830);
-    C('cabo3', 720, 830, 'W1', { sec: '35', mat: 'Cobre', comp: 80, iso: '0,6/1 kV' });
-    W3(W, 720, 910, 930);
-    C('m3', 720, 930, 'M1', { pm: 55, pmU: 'kW', fp: '0,85', eta: '0,92', kp: '6', tp: '5 s' });
+    W3(W, 720, 790, 800);
+    C('cabo3', 720, 800, 'W1', { sec: '35', mat: 'Cobre', comp: 80, iso: '0,6/1 kV' });
+    W3(W, 720, 880, 890);
+    C('m3', 720, 890, 'M1', { pm: 55, pmU: 'kW', fp: '0,85', eta: '0,92', kp: '6', tp: '5 s' });
     feeder(1000, 'Q2', { In: 250, curve: 'C' });
-    W3(W, 1000, 810, 840);
-    C('carga3', 1000, 840, 'CG1', { pl: 120, plU: 'kW', fp: '0,92' });
+    W3(W, 1000, 790, 820);
+    C('carga3', 1000, 820, 'CG1', { pl: 120, plU: 'kW', fp: '0,92' });
     feeder(1280, 'Q3', { In: 63, curve: 'C' });
-    W3(W, 1280, 810, 830);
-    C('cabo3', 1280, 830, 'W2', { sec: '16', mat: 'Cobre', comp: 60, iso: '0,6/1 kV' });
-    W3(W, 1280, 910, 930);
-    C('falta', 1280, 930, 'FT1', { tipo: 'trifásica', nat: 'permanente' });
-    W([1340, 930], [1340, 920], [1380, 920], [1380, 930]);
-    C('earth', 1380, 930);
-    T(640, 950, 'BOMBA 55 kW', 9);
-    T(960, 920, 'CARGAS GERAIS 120 kW', 9);
-    T(1200, 1000, 'SAÍDA RESERVA (ENSAIO DE CURTO)', 9);
+    W3(W, 1280, 790, 800);
+    C('cabo3', 1280, 800, 'W2', { sec: '16', mat: 'Cobre', comp: 60, iso: '0,6/1 kV' });
+    W3(W, 1280, 880, 890);
+    C('falta', 1280, 890, 'FT1', { tipo: 'trifásica', nat: 'permanente' });
+    W([1340, 890], [1340, 880], [1380, 880], [1380, 890]);
+    C('earth', 1380, 890);
+    T(640, 930, 'BOMBA 55 kW', 9);
+    T(960, 900, 'CARGAS GERAIS 120 kW', 9);
+    T(1200, 962, 'SAÍDA RESERVA (ENSAIO DE CURTO)', 9);
     // roteiro de ensaio
     T(720, 120, 'ENSAIO (F5 para simular):', 11);
     T(720, 142, '• a bomba M1 parte com 6 × In por 5 s (veja a corrente no cabo W1); abra e feche Q1 para repetir;', 9);
@@ -233,14 +233,18 @@
   // ACABAMENTO COMUM: descrição técnica, revisão 0 e grupos de colunas
   // =====================================================================================
   const poles = { dtm1: '1P', dtm1n: '1P+N', dtm2: '2P', dtm3: '3P', dtm3n: '3P+N', dtm4: '4P', fuse1: '1P', fuse2: '2P', fuse3: '3P', km1: '1P', km2: '2P', km3: '3P', km4: '4P', km3a: '3P' };
-  const volt = (c) => (c.props.vr ? `, bobina ${V.fmtNum(+c.props.vr)} ${String(c.props.vrU || 'V').replace(' ', '')}` : '');
+  const POLO = { '1P': 'monopolar', '1P+N': 'monopolar + neutro', '2P': 'bipolar', '3P': 'tripolar', '3P+N': 'tripolar + neutro', '4P': 'tetrapolar' };
+  const LCOR = { vermelha: 'vermelho', amarela: 'amarelo', branca: 'branco' };
+  V.lampColor = (c) => LCOR[c.props.color] || c.props.color || '';
+  const volts = (c) => `${V.fmtNum(+c.props.vr)} ${{ 'V CC': 'Vcc', 'V CA': 'Vca' }[c.props.vrU] || c.props.vrU || 'V'}`;
+  const volt = (c) => (c.props.vr ? `, bobina ${volts(c)}` : '');
   // descrição a partir do equipamento principal de cada nome (o contator, não o contato auxiliar)
   function descOf(c, same) {
     const d = V.defs[c.type], P = c.props, t = c.type;
     const coil = same.find((x) => V.defs[x.type] && V.defs[x.type].coil);
-    if (/^dtm/.test(t)) return `Disjuntor termomagnético ${poles[t]} ${P.In} A, curva ${P.curve}`;
-    if (/^fuse\d/.test(t)) return `Fusível ${poles[t]} ${P.In} A gG`;
-    if (/^km/.test(t)) return `Contator ${poles[t]} AC-3${coil ? volt(coil) : ''}${t === 'km3a' ? ', auxiliar 13-14' : ''}`;
+    if (/^dtm/.test(t)) return `Disjuntor ${POLO[poles[t]]}, In ${P.In} A, ${+P.icu ? `Icc >= ${V.fmtNum(+P.icu)} kA, ` : ''}curva ${P.curve}, disparo termomagnético`;
+    if (/^fuse\d/.test(t)) return `Fusível ${POLO[poles[t]]}, In ${P.In} A, gG`;
+    if (/^km/.test(t)) return `Contator ${POLO[poles[t]]}${+P.ith ? `, ${V.fmtNum(+P.ith)} A` : ''}, AC-3${coil ? volt(coil) : ''}${t === 'km3a' ? ', auxiliar 13-14' : ''}`;
     if (t === 'thermal3') return 'Relé térmico de sobrecarga, classe 10';
     if (t === 'fuse_hh') return `Fusível HH ${P.In}, ${P.kv}`;
     if (t === 'sec89') return `Seccionadora tripolar de MT ${P.In}, ${P.kv}, ${P.lam}`;
@@ -252,10 +256,10 @@
     if (t === 'tc') return `TC ${P.ip}/${P.is}, ${P.cl1} ${P.va1}`;
     if (t === 'tp') return `TP ${P.vp} - ${P.vs}, ${P.pw}, ${P.cls}`;
     if (t === 'rele_f' || t === 'rele_c') return `Relé de proteção multifunção ${(same.find((x) => x.type === 'rele_f') || c).props.model || ''}`.trim();
-    if (t === 'lamp' || t === 'lamp_blink') return `Sinaleiro LED 22 mm ${P.color}${volt(c)}`;
+    if (t === 'lamp' || t === 'lamp_blink') return `Sinaleiro LED, Ø 22 mm, ${+P.vr ? volts(c) + ', ' : ''}${V.lampColor(c)}`;
     if (t === 'tx_an') return `Transmissor de ${String(P.gr).toLowerCase()} 4–20 mA, ${P.min}–${P.max} ${P.un}`;
     if (t === 'ind_an') return `Indicador digital de painel 4–20 mA (${P.un})`;
-    if (d.coil && d.timer) return `Relé temporizador eletrônico${P.t !== undefined ? ` ${P.t} s` : ''}${volt(c)}`;
+    if (d.coil && d.timer) return `Relé temporizador ${{ ton: 'ON-delay', tof: 'OFF-delay', tonof: 'ON/OFF-delay' }[d.timer] || 'eletrônico'}${P.t !== undefined ? `, ajuste ${V.fmtNum(+P.t)} s` : ''}${volt(c)}`;
     if (d.coil) return `Relé auxiliar${volt(c)}`;
     if (d.family) {
       const forms = same.filter((x) => V.defs[x.type] && V.defs[x.type].family === d.family).map((x) => V.FORM_NAME[V.defs[x.type].form] || '');
@@ -265,6 +269,7 @@
     }
     return d.name;
   }
+  V.descOf = descOf;
   const MASTER = (d) => d && (/^(dtm|km|fuse|sec89|trafo_p|cb52|rele_f|thermal3)/.test(d.type) || d.coil);
   function finishExample(p) {
     const all = p.sheets.flatMap((s) => s.comps);
@@ -284,10 +289,13 @@
       for (const c of rest) if (!(c.props.desc || '').trim()) c.props.desc = text;
     }
     p.stamp = p.stamp || {};
-    if (!(p.stamp.revs || []).length) p.stamp.revs = [{ rev: '0', date: DATE, desc: 'Emissão inicial (exemplo)', by: 'Voltix' }];
+    if (!(p.stamp.revs || []).length) p.stamp.revs = [{ rev: '0', date: V.revDate(), des: 'VTX', ver: '', aprov: '', desc: 'EMISSÃO INICIAL', em: 'AP' }];
+    // exemplos em A3 saem com capa
+    if (!V.coverOf(p) && p.sheets.some((s) => s.page.format === 'A3L')) V.addCover(p);
     return p;
   }
   V.finishExample = finishExample;
+  V.isMasterDef = MASTER;
 
   const App = V.App;
   App.loadExample = function (i) {

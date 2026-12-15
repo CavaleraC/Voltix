@@ -146,6 +146,7 @@
       ]],
       '-',
       ['Grade', 'G', () => { ed.showGrid = !ed.showGrid; this.refreshToolbar(); }, null, { check: () => !!ed.showGrid }],
+      ['Cores do DXF (fundo escuro)', '', () => { V.cadColors = !V.cadColors; try { localStorage.setItem('voltix.cadColors', V.cadColors ? '1' : '0'); } catch (e) { /* sem acesso */ } }, null, { check: () => !!V.cadColors, hint: 'Fases em amarelo, neutro em ciano, terra em azul, textos auxiliares em verde' }],
       ['Guias das colunas', '', () => { this.ed.showColGuides = this.ed.showColGuides === false; }, null, { check: () => this.ed.showColGuides !== false }],
       ['Referências cruzadas em todos os componentes', '', () => { V.xrefAll = !V.xrefAll; try { localStorage.setItem('voltix.xrefAll', V.xrefAll ? '1' : '0'); } catch (e) { /* sem acesso */ } }, null, { check: () => !!V.xrefAll }],
       ['Fundo DXF da folha', '', () => { this.hideUnderlay = !this.hideUnderlay; }, () => this.view === 'el' && !!this.ed.doc.underlay, { check: () => this.view === 'el' && !!this.ed.doc.underlay && !this.hideUnderlay, why: 'a folha não tem fundo DXF' }],

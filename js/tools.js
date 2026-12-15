@@ -12,7 +12,7 @@
   const fT = (t) => (!isFinite(t) ? 'não atua' : t < 1 ? fmt(t * 1000, 0) + ' ms' : fmt(t, 2) + ' s');
   const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
-  const sheetsOf = (app) => app.project.sheets.filter((s) => !s.legend && !s.report);
+  const sheetsOf = (app) => app.project.sheets.filter((s) => !s.legend && !s.report && !s.cover);
   const pickFile = (accept, cb) => {
     const i = document.createElement('input');
     i.type = 'file'; i.accept = accept;
@@ -48,17 +48,22 @@
           <label class="chk"><input type="radio" name="outW" value="all"${many ? ' checked' : ''}${many ? '' : ' disabled'}> Todas as folhas <span class="sub">(${nSheets})</span></label>
           ${kind === 'print' ? `<label class="chk"><input type="checkbox" id="outBw"${this.plotCtb() ? ' checked' : ''}> Preto e branco, com as espessuras de plotagem</label>` : ''}
         </div>
+        ${kind !== 'print' && !V.coverOf(this.project) ? `<label class="chk" id="outCvL"><input type="checkbox" id="outCv"${this.project.sheets.some((s) => s.page.format === 'A3L') ? ' checked' : ''}> Criar a capa do projeto <span class="sub">(vira FL.01 e as outras folhas são renumeradas)</span></label>` : ''}
         ${kind === 'dxf' ? '<div class="sub">Cada folha vira um layout pronto para plotar em A3.</div>' : kind === 'pdf' ? '<div class="sub">PDF vetorial com marcadores por folha e links nas referências cruzadas.</div>' : ''}
         <div class="row" style="justify-content:flex-end"><button class="btn" data-close>Cancelar</button><button class="btn primary" data-ok>${T[1]}</button></div>`, 'min(460px, 94vw)');
       card.querySelector('[data-ok]').onclick = () => {
         const all = card.querySelector('input[name="outW"]:checked').value === 'all';
         const bw = card.querySelector('#outBw');
         if (bw) { try { localStorage.setItem('voltix.plotCtb', bw.checked ? '1' : '0'); } catch (e) { /* sem acesso */ } }
+        const cv = card.querySelector('#outCv');
         $('#modal').hidden = true;
+        if (cv && cv.checked && all) this.addCover(false);
         if (kind === 'pdf') this.exportPdf(all);
         else if (kind === 'dxf') this.exportDxf(all);
         else if (all) this.printAll(); else this.print();
       };
+      const cvL = card.querySelector('#outCvL'), sync = () => { if (cvL) cvL.hidden = card.querySelector('input[name="outW"]:checked').value !== 'all'; };
+      card.querySelectorAll('input[name="outW"]').forEach((i) => (i.onchange = sync)); sync();
       const ok = card.querySelector('[data-ok]');
       setTimeout(() => ok.focus(), 0);
     },
@@ -554,7 +559,7 @@
       if (this.ed.mode === 'sim') this.ed.stopSim();
       this.project.sheets = this.project.sheets.filter((s) => s.report !== 'bornes');
       const COLS = [['Régua', 70], ['Borne', 60], ['Fio (ext.)', 110], ['Destino externo', 330], ['Fio (int.)', 110], ['Destino interno', 330], ['Local', 90]];
-      const RH = 18, X0 = 60, Y0 = 110, perPage = Math.floor((1040 - 100 - Y0) / RH) - 1;
+      const RH = 18, X0 = 100, Y0 = 110, perPage = Math.floor((960 - Y0) / RH) - 1;
       let made = 0;
       for (let p = 0; p * perPage < rows.length; p++) {
         const sh = this.newSheet(p ? `Bornes ${p + 1}` : 'Bornes');
@@ -593,7 +598,7 @@
       }
       const xml = `<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?>
 <Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Styles><Style ss:ID="h"><Font ss:Bold="1"/><Interior ss:Color="#E2E8F0" ss:Pattern="Solid"/></Style></Styles>
-${sheet('Materiais', ['Tags', 'Descrição', 'Quantidade', 'Localização'], bom.map((r) => [r.tags, r.desc, r.qty, r.loc]))}
+${sheet('Materiais', ['TAG', 'Descrição', 'QTD'], bom.map((r) => [r.tags, r.desc, r.qty]))}
 ${sheet('Fios', ['Nº do fio', 'Folha-coluna', 'De', 'Para'], this.wireRows().map((r) => [r.num, r.sheet, r.from, r.to]))}
 ${sheet('Cabos', ['Cabo', 'Seção', 'Material', 'Comprimento', 'Isolação', 'Corrente (simulação)', 'Queda de tensão', 'Localização'], this.cableRows().map((r) => [r.name, r.sec, r.mat, r.comp, r.iso, r.I, r.dv, r.loc]))}
 ${sheet('Bornes', ['Régua', 'Borne', 'Fio externo', 'Destino externo', 'Fio interno', 'Destino interno', 'Local'], this.terminalRows().map((r) => [r.strip, r.no, r.wa, r.da, r.wb, r.db, r.sheet]))}
@@ -605,36 +610,37 @@ ${sheet('Tags CLP', ['CLP', 'Tag', 'Tipo', 'Descrição'], tags)}
     },
 
     // =====================================================================================
-    // TABELA DE REVISÕES DO CARIMBO
+    // HISTÓRICO DE REVISÕES (só na capa; a 1ª linha é sempre a emissão inicial)
     // =====================================================================================
     revisionsDialog() {
-      const st = (this.project.stamp = V.stampOf(this.project));
-      const revs = (st.revs || []).slice();
-      if (!revs.length) revs.push({ rev: st.rev || '0', date: new Date().toLocaleDateString('pt-BR'), desc: 'Emissão inicial', by: '' });
-      const rowH = (r, i) => `<tr><td><input data-r="${i}" data-k="rev" value="${esc(r.rev)}" style="width:48px"></td><td><input data-r="${i}" data-k="date" value="${esc(r.date)}" style="width:96px"></td><td><input data-r="${i}" data-k="desc" value="${esc(r.desc)}" style="width:100%"></td><td><input data-r="${i}" data-k="by" value="${esc(r.by)}" style="width:70px"></td><td><button class="btn" data-del="${i}">✕</button></td></tr>`;
-      const card = wideModal(this, `<h2>Revisões do projeto</h2>
-        <div class="sub">A tabela aparece acima do carimbo em todas as folhas (as 6 mais recentes) e a última revisão vai para o campo "Rev.".</div>
-        <table class="io" id="rvT"><tr><th>Rev.</th><th>Data</th><th>Descrição</th><th>Por</th><th></th></tr>${revs.map(rowH).join('')}</table>
+      const st = (this.project.stamp = V.stampOf(this.project)), revs = V.revRows(st);
+      const F = [['rev', 'Rev.', 44], ['date', 'Data', 78], ['des', 'Des.', 54], ['ver', 'Ver.', 54], ['aprov', 'Aprov.', 60], ['desc', 'Descrição', 0], ['em', 'Emissão', 0]];
+      const cell = (r, i, [k, lb, w]) => {
+        if (k === 'em') return `<select data-r="${i}" data-k="em" aria-label="${lb}" style="width:150px">${V.ISSUE.map(([c, t]) => `<option value="${c}"${r.em === c ? ' selected' : ''}>${c} ${esc(t.split(' / ')[0])}</option>`).join('')}</select>`;
+        return `<input data-r="${i}" data-k="${k}" aria-label="${lb}" value="${esc(r[k])}" ${i === 0 && k === 'desc' ? 'disabled' : ''} style="width:${w ? w + 'px' : '100%'}">`;
+      };
+      const table = () => `<tr>${F.map((c) => `<th>${c[1]}</th>`).join('')}<th></th></tr>${revs.map((r, i) => `<tr>${F.map((c) => `<td>${cell(r, i, c)}</td>`).join('')}<td>${i ? `<button class="btn" data-del="${i}" aria-label="Excluir a revisão ${esc(r.rev)}">✕</button>` : ''}</td></tr>`).join('')}`;
+      const card = wideModal(this, `<h2>Histórico de revisões</h2>
+        <div class="sub">Aparece na capa. A última revisão vai para o campo "Rev." de todas as folhas.</div>
+        <table class="io" id="rvT">${table()}</table>
         <div class="row"><button class="btn" id="rvAdd">Nova revisão</button></div>
-        <div class="row" style="justify-content:flex-end"><button class="btn" data-close>Cancelar</button><button class="btn primary" data-ok>Salvar</button></div>`, 'min(760px, 94vw)');
-      const read = () => card.querySelectorAll('[data-r]').forEach((el) => { revs[+el.dataset.r][el.dataset.k] = el.value; });
-      const render = () => { card.querySelector('#rvT').innerHTML = '<tr><th>Rev.</th><th>Data</th><th>Descrição</th><th>Por</th><th></th></tr>' + revs.map(rowH).join(''); bind(); };
+        <div class="row" style="justify-content:flex-end"><button class="btn" data-close>Cancelar</button><button class="btn primary" data-ok>Salvar</button></div>`, 'min(900px, 94vw)');
+      const read = () => card.querySelectorAll('[data-r]').forEach((el) => { revs[+el.dataset.r][el.dataset.k] = el.value.trim(); });
       const bind = () => card.querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => { read(); revs.splice(+b.dataset.del, 1); render(); }));
+      const render = () => { card.querySelector('#rvT').innerHTML = table(); bind(); };
       bind();
       card.querySelector('#rvAdd').onclick = () => {
         read();
-        const last = revs[revs.length - 1], n = last ? (/^\d+$/.test(last.rev) ? String(+last.rev + 1) : /^[A-Y]$/i.test(last.rev) ? String.fromCharCode(last.rev.toUpperCase().charCodeAt(0) + 1) : '') : '0';
-        revs.push({ rev: n, date: new Date().toLocaleDateString('pt-BR'), desc: '', by: last ? last.by : '' });
-        render();
+        revs.push(V.nextRev({ revs })); render();
+        const el = card.querySelector(`[data-r="${revs.length - 1}"][data-k="desc"]`); if (el) el.focus();
       };
       card.querySelector('[data-ok]').onclick = () => {
         read();
-        const clean = revs.filter((r) => r.rev || r.desc);
-        this.project.stamp = Object.assign(V.stampOf(this.project), { revs: clean });
-        if (clean.length) this.project.stamp.rev = clean[clean.length - 1].rev;
+        const clean = V.revRows({ revs });
+        this.project.stamp = Object.assign(V.stampOf(this.project), { revs: clean, rev: clean[clean.length - 1].rev });
         $('#modal').hidden = true;
         this.markModified();
-        this.toast(`${clean.length} revisão(ões) no carimbo.`);
+        this.toast(V.coverOf(this.project) ? `${clean.length} revisão(ões) na capa.` : 'Revisões guardadas. Elas aparecem na capa: Arquivo → Criar capa.');
       };
     },
 
@@ -646,8 +652,8 @@ ${sheet('Tags CLP', ['CLP', 'Tag', 'Tipo', 'Descrição'], tags)}
       const sh = V.recordProject(this, false)[0];
       const H = sh.h, f = (v) => Math.round(v * 100) / 100, P = (p) => `${f(p[0])},${f(H - p[1])}`;
       const out = [];
-      for (const it of sh.items) {
-        const dash = it.lt === 'DASHED' ? ' stroke-dasharray="2.2 1.2"' : it.lt === 'HIDDEN' ? ' stroke-dasharray="1 0.8"' : '';
+      for (const it of [...sh.items, ...(sh.paper || [])]) {
+        const dash = it.lt === 'DASHED' || it.layer === 'CONTORNO' ? ' stroke-dasharray="2.2 1.2"' : it.lt === 'HIDDEN' ? ' stroke-dasharray="1 0.8"' : '';
         if (it.t === 'poly') out.push(`<polyline points="${it.pts.map(P).join(' ')}${it.closed ? ' ' + P(it.pts[0]) : ''}" fill="none"${dash}/>`);
         else if (it.t === 'circle') out.push(`<circle cx="${f(it.c[0])}" cy="${f(H - it.c[1])}" r="${f(it.r)}" fill="none"${dash}/>`);
         else if (it.t === 'arc') {
@@ -657,11 +663,7 @@ ${sheet('Tags CLP', ['CLP', 'Tag', 'Tipo', 'Descrição'], tags)}
           out.push(`<path d="M${P(s)} A${f(it.r)},${f(it.r)} 0 ${sw > 180 ? 1 : 0} 0 ${P(e)}" fill="none"${dash}/>`);
         } else if (it.t === 'dot') out.push(`<circle cx="${f(it.c[0])}" cy="${f(H - it.c[1])}" r="${f(it.r)}" fill="#000" stroke="none"/>`);
         else if (it.t === 'solid') out.push(`<polygon points="${it.pts.map(P).join(' ')}" fill="#000" stroke="none"/>`);
-        else if (it.t === 'text') {
-          const anchor = ['start', 'middle', 'end'][it.ha || 0], base = { 0: 'alphabetic', 1: 'text-after-edge', 2: 'central', 3: 'hanging' }[it.va || 0];
-          const tr = it.rot ? ` transform="rotate(${f(-it.rot)} ${P(it.p).replace(',', ' ')})"` : '';
-          out.push(`<text x="${f(it.p[0])}" y="${f(H - it.p[1])}" font-size="${f(it.h / 0.716)}" text-anchor="${anchor}" dominant-baseline="${base}"${it.bold ? ' font-weight="bold"' : ''}${tr}>${esc(it.s)}</text>`);
-        }
+        else if (it.t === 'text') for (const st of V.textStrokes(it).strokes) out.push(`<polyline points="${st.map(P).join(' ')}" fill="none"/>`);
       }
       const svg = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${f(sh.w)}mm" height="${f(H)}mm" viewBox="0 0 ${f(sh.w)} ${f(H)}">\n<rect width="100%" height="100%" fill="#fff"/>\n<g stroke="#000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round" font-family="Arial, Helvetica, sans-serif" fill="#000">\n${out.join('\n')}\n</g>\n</svg>\n`;
       const base = (this.fileName || 'esquema').replace(/\.vtx$/i, '');
@@ -1050,13 +1052,13 @@ ${sheet('Tags CLP', ['CLP', 'Tag', 'Tipo', 'Descrição'], tags)}
     for (const t of texts) ext(t[0], t[1]);
     if (!isFinite(x0)) return { n: 0 };
     const pg = V.PAGES[sheet.page.format], k = V.mmPerUnit(sheet.page.format);
-    const PW = pg ? pg.w : 1600, PH = pg ? pg.h : 1100;
+    const PW = pg ? pg.w : 1600, PH = pg ? pg.h : 1100, PX = pg ? pg.x : 0, PY = pg ? pg.y : 0;
     let s = 1 / k, fit = false;
     const wmm = x1 - x0, hmm = y1 - y0;
     // desenho maior que a folha (ou minúsculo): ajusta à área útil
     if (wmm * s > PW - 40 || hmm * s > PH - 40 || wmm * s < PW / 8) { s = Math.min((PW - 80) / Math.max(wmm, 1e-6), (PH - 160) / Math.max(hmm, 1e-6)); fit = true; }
-    const ox = fit ? (PW - wmm * s) / 2 : 0, oy = fit ? 100 + (PH - 160 - hmm * s) / 2 : 0;
-    const X = (x) => Math.round((ox + (x - x0) * s) * 10) / 10, Y = (y) => Math.round((fit ? oy + (y1 - y) * s : PH - (y - y0) * s) * 10) / 10;
+    const ox = PX + (fit ? (PW - wmm * s) / 2 : 0), oy = PY + (fit ? 100 + (PH - 160 - hmm * s) / 2 : 0);
+    const X = (x) => Math.round((ox + (x - x0) * s) * 10) / 10, Y = (y) => Math.round((fit ? oy + (y1 - y) * s : PY + PH - (y - y0) * s) * 10) / 10;
     const U = { segs: [], circ: [], arcs: [], texts: [], fit };
     for (let i = 0; i < segs.length; i += 4) U.segs.push(X(segs[i]), Y(segs[i + 1]), X(segs[i + 2]), Y(segs[i + 3]));
     for (let i = 0; i < circ.length; i += 3) U.circ.push(X(circ[i]), Y(circ[i + 1]), Math.round(circ[i + 2] * s * 10) / 10);
@@ -1116,7 +1118,8 @@ ${sheet('Tags CLP', ['CLP', 'Tag', 'Tipo', 'Descrição'], tags)}
       ['Imprimir…', 'Ctrl+P', () => this.outputDialog('print')],
       '-',
       ['Folha e carimbo…', '', () => this.pageDialog()],
-      ['Revisões do projeto…', '', () => this.revisionsDialog(), null, { hint: 'Tabela de revisões acima do carimbo, em todas as folhas' }],
+      [V.coverOf(this.project) ? 'Ir para a capa' : 'Criar capa', '', () => this.addCover(), () => !sim(), STOP],
+      ['Histórico de revisões…', '', () => this.revisionsDialog(), null, { hint: 'Aparece na capa; a última revisão vai para o carimbo das folhas' }],
       ['Gerar documentos', [
         ['Folha de simbologia', '', () => this.generateLegend(), () => !sim(), STOP],
         ['Régua de bornes', '', () => this.terminalSheet(), () => !sim(), STOP],

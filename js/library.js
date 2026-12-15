@@ -32,8 +32,8 @@
   cat('plc', 'CLP — CPU e cartões de E/S');
   cat('conn', 'Conexões e desenho');
 
-  const nameLabel = (g, x, y) => g.text(x, y, g.c.props.name || '', { bold: true, size: 10 });
-  const small = (g, x, y, s) => g.text(x, y, s, { size: 7, color: '#555' });
+  const nameLabel = (g, x, y) => g.text(x, y, g.c.props.name || '', { bold: true, size: 12 });
+  const small = (g, x, y, s) => g.text(x, y, s, { size: 7.5, color: '#555' });
 
   // ======================= ALIMENTAÇÃO =======================
   // Fontes: "sistema" separa fontes independentes (ex.: TR-A e TR-B). Na simulação, clique para desligar/religar a fonte.
@@ -55,10 +55,12 @@
           const x = i * 20;
           g.line(x, 7, x, 20);
           g.circle(x, 4, 3, g.S && !off ? V.potColor(pots[i]) : null);
-          g.text(x, -7, l, { align: 'center', size: 9, bold: true, color: off ? '#9aa3ad' : V.potColor(pots[i]) });
+          g.text(x, -7, l, { align: 'center', size: 9, bold: true, role: 'aux', color: off ? '#9aa3ad' : V.potColor(pots[i]) });
         });
         const w = (labels.length - 1) * 20;
-        const vv = V.voltOf(g.c.props, 'vn'), tag = [g.c.props.sys, vv ? V.fmtVolt(vv.v) + (dc ? 'cc' : '') : ''].filter(Boolean).join(' - ');
+        const vv = V.voltOf(g.c.props, 'vn'), vt = vv ? V.fmtVolt(vv.v) + (dc ? 'cc' : '') : '';
+        // só a tensão identificando a fonte: escreve uma vez (no negativo, "0 Vcc")
+        const tag = dc && vt && String(g.c.props.sys || vt).replace(/[\s+]|cc$/gi, '').toUpperCase() === vt.replace(/\s|cc$/gi, '').toUpperCase() ? (type === 'src_m' ? '0 Vcc' : vt) : [g.c.props.sys, vt].filter(Boolean).join(' - ');
         if (tag) g.text(w / 2, -19, tag, { align: 'center', size: 8, bold: true, color: '#334155' });
         if (off) { g.color('#dc2626'); g.line(-6, -2, w + 6, 10); g.line(-6, 10, w + 6, -2); g.color(null); }
       },
@@ -208,10 +210,11 @@
     const last = aux ? ax : xs[xs.length - 1];
     def({
       type, cat: 'kont', name, prefix: 'K', link: 'coil', terms, box: [-14, -2, last + 6, 62],
-      props: { ilock: '' }, fields: [ILOCK],
+      props: { ilock: '', ith: '' }, fields: [{ key: 'ith', label: 'Corrente nominal (A) — aparece junto ao nome', type: 'number', min: 1 }, ILOCK],
       draw(g) {
-        const cl = g.S ? coilOn(g.c, g.S) : false;
-        ilockMark(g, last + 12, 44);
+        const cl = g.S ? coilOn(g.c, g.S) : false, In = +g.c.props.ith;
+        if (In) g.text(last + 12, 43, `${poles}P - ${V.fmtNum(In)} A`, { size: 7.5, role: 'aux', color: '#555' });
+        ilockMark(g, last + (In ? 22 : 12), In ? 55 : 44);
         xs.forEach((x, i) => { contact(g, x, 'no', cl); g.arc(x, 20, 3, 0, PI); small(g, x + 4, 5, tops[i]); small(g, x + 4, 55, bots[i]); });
         if (aux) { contact(g, ax, 'no', cl); small(g, ax + 4, 5, '13'); small(g, ax + 4, 55, '14'); }
         if (last > 0) link(g, bladeX(0, 'no', cl), bladeX(last, 'no', cl));
@@ -332,7 +335,7 @@
       g.line(-40, 30, -36, 30);
       g.dash(true); g.line(-32, 30, (tip[0] * 14) / (tip[1] - 16) - 1, 30); g.dash(false);
       g.text(-38, 12, 'I -0 -II', { size: 8, align: 'center' });
-      g.text(-50, 30, g.c.props.name, { size: 10, bold: true, align: 'right' });
+      g.text(-50, 30, g.c.props.name, { size: 12, bold: true, align: 'right' });
       g.text(4, 6, '1', { size: 9 }); g.text(-7, 55, '2', { size: 9 }); g.text(13, 55, '3', { size: 9 });
       if (g.S) g.text(-38, 48, 'pos. ' + ['I', '0', 'II'][pos], { size: 8, bold: true, align: 'center', color: '#a15c00' });
     },
@@ -433,7 +436,7 @@
       for (const x of [0, 20, 40, 60]) g.line(x, 0, x, 10);
       ['L1', 'L2', 'L3', 'N'].forEach((s, i) => small(g, i * 20 + 3, 5, s));
       g.rect(-10, 10, 140, 40, ok ? '#dcfce7' : bad ? '#fee2e2' : '#f8fafc');
-      g.text(60, 22, g.c.props.name, { size: 10, bold: true, align: 'center' });
+      g.text(60, 22, g.c.props.name, { size: 12, bold: true, align: 'center' });
       // descrição em duas linhas: numa só ela passava da largura da caixa (na tela e no DXF)
       g.text(60, 33, 'monitor 3F+N:', { size: 6.5, align: 'center', color: '#475569' });
       g.text(60, 42, 'falta, sequência, sub/sobretensão', { size: 6.5, align: 'center', color: '#475569' });
@@ -581,10 +584,11 @@
     const last = xs[xs.length - 1];
     def({
       type, cat: 'prot', name, prefix: 'Q', protect: true, breaker: true, interact: 'toggle',
-      props: { In: 16, curve: 'C' },
+      props: { In: 16, curve: 'C', icu: '' },
       fields: [
         { key: 'In', label: 'Corrente nominal (A)', type: 'number', min: 0.5 },
         { key: 'curve', label: 'Curva de disparo', type: 'select', options: ['B', 'C', 'D'] },
+        { key: 'icu', label: 'Corrente de curto-circuito Icu (kA) — vai para a lista', type: 'number', min: 0 },
       ],
       // Geometria medida no símbolo do CADe SIMU (passo entre polos = 20):
       // contato fixo 0→10, lâmina do pivô (x,30) até (x-10,11), ligação mecânica em y=20,
@@ -625,7 +629,8 @@
         g.line(-13, 20, blade20(last) + 3, 20);
         if (prot) { g.line(-21, 28, -21, 55); g.line(-21, 45, -10, 45); g.line(-21, 55, -10, 55); }
         g.dash(false);
-        g.text(-38, 20, g.c.props.name, { size: 10, bold: true, align: 'right' });
+        g.text(-38, 20, g.c.props.name, { size: 12, bold: true, align: 'right' });
+        if (+g.c.props.In) g.text(-38, 34, `${name.split(' ').pop()} - ${V.fmtNum(+g.c.props.In)} A`, { size: 7.5, align: 'right', role: 'aux', color: '#555' });
         if (tripped) g.text(last + 6, 34, 'desligado', { size: 7, color: '#dc2626' });
       },
       conduct(c, S) { return V.dev(S, c).on ? xs.map((_, i) => [i, i + poles]) : []; },
@@ -982,7 +987,7 @@
     draw(g) {
       const n = +g.c.props.n || 6, open = g.S && V.dev(g.S, g.c).on === false;
       g.rect(8, -10, 44, 20 * (n - 1) + 20, null);
-      g.text(30, -18, g.c.props.name, { size: 10, bold: true, align: 'center' });
+      g.text(30, -18, g.c.props.name, { size: 12, bold: true, align: 'center' });
       if (g.c.props.model) g.text(30, 20 * (n - 1) + 18, g.c.props.model, { size: 7, align: 'center', color: '#444' });
       for (let k = 0; k < n; k++) {
         const y = 20 * k;
@@ -1732,11 +1737,11 @@
         for (let k = 0; k < n; k++) {
           const x = k * P, a = V.plcAddr('AQ', s0 + k), v = st ? st.Q[a] : undefined;
           g.line(x, 50, x, 60);
-          g.text(x, 22, a, { size: 7, align: 'center' });
-          if (g.S) g.text(x, 34, typeof v === 'number' ? V.fmtNum(v) : '—', { size: 7.5, bold: true, align: 'center', color: '#a21caf' });
+          g.text(x, 43, a, { size: 7, align: 'center' });
+          if (g.S) g.text(x, 31, typeof v === 'number' ? V.fmtNum(v) : '—', { size: 7.5, bold: true, align: 'center', color: '#a21caf' });
         }
         g.line(-20, 50, -20, 60); small(g, -16, 56, 'M');
-        g.text(-26, 17, `${g.c.props.name} · saídas analógicas`, { size: 7, color: '#86198f' });
+        g.text(-26, 18, `${g.c.props.name} · saídas analógicas`, { size: 7, color: '#86198f' });
       },
     });
   }
@@ -1910,40 +1915,43 @@
   });
   // Lista de componentes gerada a partir do projeto (V.bomRows é fornecido pela aplicação)
   V.bomRows = V.bomRows || (() => []);
-  const BOMW = [90, 440, 40, 150];
+  // colunas TAG, DESCRIÇÃO e QTD com as larguras do padrão (23,4 · 214,3 · 18,5 mm no A3) e linhas de 5,98 mm
+  const BOMW = [91, 833, 72], BOMH = 23.26, BOMT = 8.34;
   def({
     type: 'bom', cat: 'conn', name: 'Lista de componentes (automática)', noName: true, terms: [],
-    box: () => [0, 0, BOMW[0] + BOMW[1] + BOMW[2] + BOMW[3], 20 * (V.bomRows().length + 1)],
+    box: () => [0, 0, BOMW[0] + BOMW[1] + BOMW[2], BOMH * (V.bomRows().length + 1)],
     draw(g) {
-      const rows = V.bomRows(), W = BOMW[0] + BOMW[1] + BOMW[2] + BOMW[3], H = 20 * (rows.length + 1);
+      const rows = V.bomRows(), W = BOMW[0] + BOMW[1] + BOMW[2], H = BOMH * (rows.length + 1), xD = BOMW[0], xQ = BOMW[0] + BOMW[1];
       g.rect(0, 0, W, H, '#ffffff');
-      const cols = [0, BOMW[0], BOMW[0] + BOMW[1], BOMW[0] + BOMW[1] + BOMW[2]];
-      ['TAG', 'DESCRIÇÃO', 'QTD', 'LOCALIZAÇÃO'].forEach((t, i) => g.text(cols[i] + 5, 10, t, { size: 8, bold: true }));
-      for (const x of cols.slice(1)) g.line(x, 0, x, H);
-      rows.forEach((r, i) => {
-        const y = 20 * (i + 1);
-        g.line(0, y, W, y);
-        g.text(5, y + 10, r.tags, { size: 7.5, bold: true });
-        g.text(BOMW[0] + 5, y + 10, r.desc, { size: 7.5 });
-        g.text(cols[2] + 5, y + 10, String(r.qty), { size: 7.5 });
-        g.text(cols[3] + 5, y + 10, r.loc || '', { size: 7 });
+      g.line(xD, 0, xD, H); g.line(xQ, 0, xQ, H);
+      const cell = (s, x, y, w, o) => g.text(x, y, s, Object.assign({ size: BOMT, role: 'main', wf: Math.max(0.55, Math.min(1, w / Math.max(1, V.romansWidth(String(s), BOMT * 0.7)))) }, o));
+      [['TAG', 'DESCRIÇÃO', 'QTD'], ...rows.map((r) => [r.tags, r.desc, r.qty])].forEach((r, i) => {
+        const y = BOMH * (i + 0.5);
+        if (i) g.line(0, BOMH * i, W, BOMH * i);
+        cell(r[0], xD / 2, y, BOMW[0] - 6, { align: 'center' });
+        cell(r[1], xD + 5.7, y, BOMW[1] - 10);
+        cell(r[2], xQ + BOMW[2] / 2, y, BOMW[2] - 6, { align: 'center' });
       });
     },
   });
+  // estilo: principal (amarelo no DXF) ou auxiliar (verde). Automático: textos de altura 10 ou mais são principais;
+  // nos menores com várias linhas, a primeira é principal e as outras auxiliares (título + complemento)
+  const textRole = (c, i, n) => { const e = c.props.estilo; return e === 'principal' ? 'main' : e === 'auxiliar' ? 'aux' : (+c.props.size || 12) >= 10 || (n > 1 && i === 0) ? 'main' : 'aux'; };
   def({
     type: 'text', cat: 'conn', name: 'Texto', noName: true,
-    props: { text: 'Texto', size: 12 },
-    fields: [{ key: 'text', label: 'Texto', type: 'textarea' }, { key: 'size', label: 'Tamanho', type: 'number', min: 6 }],
+    props: { text: 'Texto', size: 12, estilo: 'automático' },
+    fields: [{ key: 'text', label: 'Texto', type: 'textarea' }, { key: 'size', label: 'Tamanho', type: 'number', min: 6 },
+      { key: 'estilo', label: 'Estilo no DXF e no PDF (principal = amarelo, auxiliar = verde)', type: 'select', options: ['automático', 'principal', 'auxiliar'] }],
     terms: [],
     box(c) {
       const lines = String(c.props.text || ' ').split('\n');
       const s = +c.props.size || 12;
-      const w = Math.max(...lines.map((l) => l.length)) * s * 0.58;
+      const w = Math.max(...lines.map((l) => V.romansWidth(l, s * 0.7)));
       return [0, -s * 0.7, Math.max(w, 10), -s * 0.7 + lines.length * s * 1.25];
     },
     draw(g) {
-      const s = +g.c.props.size || 12;
-      String(g.c.props.text || '').split('\n').forEach((l, i) => g.text(0, i * s * 1.25, l, { size: s, plain: true }));
+      const s = +g.c.props.size || 12, L = String(g.c.props.text || '').split('\n');
+      L.forEach((l, i) => g.text(0, i * s * 1.25, l, { size: s, plain: true, role: textRole(g.c, i, L.length) }));
     },
   });
 

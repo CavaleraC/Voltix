@@ -30,8 +30,8 @@ Para ver o que a plataforma faz, vá em **Arquivo → Abrir exemplo** e aperte *
 | 🖥️ **Editor de IHM** | Aba **+ Tela**: telas 800 × 480 do painel com reservatórios e barras (limites vindos dos comparadores), campos de valor e de entrada, indicadores, equipamentos, botões de comando, troca de tela, lista de alarmes e tendência; na simulação a tela é operada no painel ou na própria aba |
 | 🛡️ **Média tensão** | TC, TP, disjuntor 52, relé de proteção (50/51, 67, 27/59, 79, 86…) com frente de relé (LEDs, visor e teclas), bancada de ensaio e oscilografia |
 | 📈 **Análise** | Coordenograma, verificação do projeto (inclusive textos encavalados) e modo de treinamento com defeitos ocultos |
-| 📄 **Documentação** | Carimbo, revisões, numeração de fios, régua de bornes e listas em Excel |
-| 📤 **Exportação** | DXF para AutoCAD (layouts prontos e blocos com atributos), PDF vetorial, SVG e PNG |
+| 📄 **Documentação** | Capa com dados do projeto e histórico de revisões, carimbo, lista de componentes por especificação, numeração de fios, régua de bornes e listas em Excel |
+| 📤 **Exportação** | DXF para AutoCAD (capa, layouts prontos, camadas por função e blocos com atributos), PDF vetorial com as mesmas espessuras de linha e a mesma fonte ROMANS, SVG e PNG |
 
 ## ⌨️ Atalhos
 
@@ -47,12 +47,12 @@ Para ver o que a plataforma faz, vá em **Arquivo → Abrir exemplo** e aperte *
 ## 📚 Exemplos
 
 - **Partida direta, temporizador e reversão:** os circuitos básicos de comando.
-- **QTA completo:** 7 folhas, com CLP, alarmes e lista de componentes.
+- **QTA completo:** capa, 5 folhas e 2 programas de CLP, com alarmes e lista de componentes.
 - **Cubículo de MT 13,8 kV:** aplique uma falta e acompanhe o trip, o religamento e o bloqueio.
 - **Subestação 13,8 kV / 380 V:** curto calculado pela rede, partida de motor, seletividade e coordenograma.
 - **Controle de nível com CLP analógico:** transmissor 4–20 mA, comparador com histerese, indicador de painel e duas telas de IHM, Processo e Tendência (clique na CPU).
 
-Todos os exemplos abrem com descrição técnica nos equipamentos, revisão 0 no carimbo e grupos de colunas.
+Todos os exemplos abrem com descrição técnica nos equipamentos, revisão 0 (emissão inicial) e grupos de colunas.
 
 <details>
 <summary><b>📁 Estrutura do código</b></summary>
@@ -62,6 +62,8 @@ Todos os exemplos abrem com descrição técnica nos equipamentos, revisão 0 no
 | `js/core.js` | Geometria, potenciais e topologia |
 | `js/library.js` | Componentes |
 | `js/editor.js` | Documento, ferramentas e desenho |
+| `js/formato.js` | Formato A3, carimbo, capa e revisões |
+| `js/romans.js` | Fonte ROMANS em traços |
 | `js/sim.js` | Motor de simulação |
 | `js/protecao.js` | Correntes, faltas e relé de proteção |
 | `js/fbd.js` | Programa do CLP |

@@ -9,16 +9,17 @@
   V.compGeom = (c) => {
     const key = c.type + '|' + c.x + '|' + c.y + '|' + (c.rot || 0) + '|' + (c.mirror ? 1 : 0) + '|' + JSON.stringify(c.props);
     if (cache.has(key)) return cache.get(key);
-    if (!mctx) mctx = document.createElement('canvas').getContext('2d');
+    if (!mctx) { mctx = document.createElement('canvas').getContext('2d'); mctx.vxDirect = true; }
     const ctx = mctx, texts = [], segs = [];
     let path = [], cur = null;
     const P = (x, y) => { const p = ctx.getTransform().transformPoint(new DOMPoint(x, y)); return [p.x, p.y]; };
     const o = { fillText: ctx.fillText, moveTo: ctx.moveTo, lineTo: ctx.lineTo, beginPath: ctx.beginPath, stroke: ctx.stroke, strokeRect: ctx.strokeRect, closePath: ctx.closePath, arc: ctx.arc };
     ctx.fillText = function (str, x, y) {
-      const w = this.measureText(str).width, h = +((/([\d.]+)px/.exec(this.font) || [])[1] || 9);
+      // altura = maiúscula da fonte do desenho; largura = ROMANS × fator de largura
+      const px = +((/([\d.]+)px/.exec(this.font) || [])[1] || 9), h = px * 0.7, w = V.romansWidth(String(str), h) * (this.vxWf || 1);
       const a = this.textAlign, b = this.textBaseline;
       const x0 = a === 'center' ? x - w / 2 : a === 'right' || a === 'end' ? x - w : x;
-      const y0 = b === 'middle' ? y - h / 2 : b === 'top' ? y : b === 'bottom' ? y - h : y - h * 0.78;
+      const y0 = b === 'middle' ? y - h / 2 : b === 'top' ? y : y - h;
       if (String(str).trim()) texts.push({ str: String(str), box: [x0, y0, x0 + w, y0 + h] });
     };
     ctx.beginPath = function () { path = []; cur = null; };

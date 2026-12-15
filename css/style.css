@@ -524,3 +524,5 @@ label.chk { display: inline-flex; align-items: center; gap: 6px; font-weight: no
 .kp-g button.ok { grid-column: span 2; background: #3f4b58; color: #fff; }
 .kp-g button.esc { font-size: 12px; }
 .kp-g button:focus-visible { outline: 2px solid #ffb21e; outline-offset: 1px; }
+.modal-card .rev-now { display: flex; gap: 10px; align-items: center; min-height: 32px; }
+.modal-card .rev-now b { font-size: 16px; min-width: 18px; }

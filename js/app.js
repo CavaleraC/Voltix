@@ -144,7 +144,8 @@
       for (const s of p.sheets) s.comps = s.comps.filter((c) => V.defs[c.type]);
       for (const pl of p.plcs) pl.comps = pl.comps.filter((c) => V.defs[c.type]);
       this.project = p;
-      this.sheetId = p.sheets[0].id;
+      const over = V.fitProject ? V.fitProject(p) : [];
+      this.sheetId = (p.sheets.find((s) => !s.cover) || p.sheets[0]).id;
       this.plcName = null;
       this.view = 'el';
       this.stacks = {};
@@ -152,6 +153,7 @@
       this.ed.topo = V.buildTopo(this.ed.doc);
       this.showView('el', this.sheetId, true);
       this.onDocChanged(true);
+      if (over.length) setTimeout(() => this.toast(`O carimbo do padrão é mais alto: em ${over.join(', ')} o desenho passa por cima dele. Suba o desenho ou divida a folha.`), 2200);
     },
     newPlc(name, cpu) {
       const pg = this.project.sheets[0].page;
@@ -329,6 +331,7 @@
       }
     },
     duplicateTab(item) {
+      if (item.obj.cover) { this.toast('O projeto já tem capa.'); return; }
       const list = this.tabList(item), src = item.obj, cp = V.clone(src);
       let i = 2, name;
       do name = `${src.name} (${i++})`; while (list.some((x) => x.name === name));
@@ -345,6 +348,20 @@
       [list[i], list[j]] = [list[j], list[i]];
       this.markModified();
       this.renderTabs();
+    },
+    addCover(go = true) {
+      if (V.coverOf(this.project)) { if (go) this.showView('el', V.coverOf(this.project).id); return false; }
+      if (this.ed.mode === 'sim') { this.toast('Pare a simulação para criar a capa (F8).'); return false; }
+      const first = this.project.sheets[0].name, st = (this.project.stamp = V.stampOf(this.project)), cur = this.sheetId, pn = this.project.plcs.findIndex((p) => p.name === this.plcName);
+      if (!(st.revs || []).length) st.revs = V.revRows(st);
+      V.addCover(this.project);
+      if (pn >= 0) this.plcName = this.project.plcs[pn].name;
+      this.stacks = {}; this.cur.undoStack = []; this.cur.redoStack = []; // as folhas foram renumeradas: o desfazer antigo não vale mais
+      this.sheetId = go ? this.project.sheets[0].id : cur;
+      this.markModified();
+      if (go) this.showView('el', this.sheetId, true); else this.renderTabs();
+      this.toast(this.project.sheets[1].name === first ? 'Capa criada.' : 'Capa criada como FL.01; as outras folhas foram renumeradas.');
+      return true;
     },
     addSheet() {
       const sheets = this.project.sheets;
@@ -455,19 +472,19 @@
       if (this.ed.mode === 'sim') { this.toast('Pare a simulação para gerar a simbologia (F8)'); return; }
       const order = V.cats.flatMap((c) => c.types);
       const used = new Set();
-      for (const s of this.project.sheets) if (!s.legend) for (const c of s.comps) if (!['text', 'bom', 'interlock'].includes(c.type)) used.add(c.type);
+      for (const s of this.project.sheets) if (!s.legend && !s.cover) for (const c of s.comps) if (!['text', 'bom', 'interlock'].includes(c.type)) used.add(c.type);
       const types = [...used].sort((a, b) => order.indexOf(a) - order.indexOf(b));
       if (!types.length) { this.toast('Nenhum símbolo no projeto ainda.'); return; }
       this.project.sheets = this.project.sheets.filter((s) => !s.legend);
       const pages = [];
       let sh = null, col = 0, y = 0, rowH = 0;
-      const COLW = 790, X0 = [40, 840], TOP = 90, BOTTOM = 1040;
+      const X0 = [100, 840], TOP = 90, BOTTOM = 960;
       const newPage = () => {
         sh = this.newSheet(pages.length ? `Simbologia ${pages.length + 1}` : 'Simbologia');
         sh.legend = true;
         sh.page.cols = 0;
         sh.page.title = 'Simbologia (gerada automaticamente)';
-        sh.comps.push({ id: V.uid('c'), type: 'text', x: 40, y: 50, rot: 0, mirror: false, props: { name: '', text: 'SIMBOLOGIA — símbolos utilizados neste projeto', size: 13 } });
+        sh.comps.push({ id: V.uid('c'), type: 'text', x: 100, y: 50, rot: 0, mirror: false, props: { name: '', text: 'SIMBOLOGIA', size: 13 } });
         pages.push(sh); col = 0; y = TOP; rowH = 0;
       };
       newPage();
@@ -489,26 +506,45 @@
       this.toast(`Simbologia gerada com ${types.length} símbolos.`);
     },
     // lista de componentes (folha FL.07): agrupa por descrição técnica, um item por nome
+    // descrição = equipamento + especificação (nunca a finalidade); sinaleiros separados por cor
     bomRows() {
       const skip = (d) => !d || d.fbd || d.isSource || d.netLabel || ['text', 'devbox', 'earth', 'bom', 'interlock'].includes(d.type) || ['coil', 'timer', 'thermal'].includes(d.link) || d.plcCard === 'DI1' || d.plcCard === 'DO1';
-      const seen = new Set(), groups = new Map();
+      const items = new Map();
       for (const s of this.project.sheets) {
         if (s.legend) continue;
         for (const c of s.comps) {
           const d = V.defs[c.type];
           if (skip(d) || !c.props.name) continue;
           const key = (d.plcCard ? 'CLP:' : '') + c.props.name;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          const desc = (c.props.desc || '').trim() || d.name + (c.props.In ? ` ${c.props.In} A` : '') + (c.props.t ? ` ${c.props.t} s` : '');
-          if (!groups.has(desc)) groups.set(desc, { tags: [], locs: [] });
-          groups.get(desc).tags.push(c.props.name);
-          groups.get(desc).locs.push(V.addrOf(s, c.x));
+          if (!items.has(key)) items.set(key, { name: c.props.name, list: [] });
+          items.get(key).list.push(c);
         }
       }
-      const short = (a) => { const u = [...new Set(a)]; return u.slice(0, 4).join(', ') + (u.length > 4 ? ` +${u.length - 4}` : ''); };
-      return [...groups].map(([desc, g]) => ({ desc, tags: [...new Set(g.tags)].sort().join(', '), qty: new Set(g.tags).size, loc: short(g.locs) }))
-        .sort((a, b) => a.tags.localeCompare(b.tags, 'pt', { numeric: true }));
+      const all = this.allComps(), groups = new Map();
+      const RANK = (d) => (d.plcCard ? 8 : d.cat === 'prot' ? 0 : d.coil && d.monitor3 ? 2 : d.coil && d.timer ? 3 : d.coil ? 4 : d.cat === 'sel' || d.cat === 'btn' ? 5 : d.cat === 'sens' ? 6 : d.cat === 'sig' ? 7 : 9);
+      for (const it of items.values()) {
+        const same = all.filter((c) => c.props.name === it.name && !skip(V.defs[c.type])), km = all.find((c) => c.props.name === it.name && /^km\d/.test(c.type));
+        const own = it.list.find((c) => (c.props.desc || '').trim()), m = km || it.list.find((c) => V.isMasterDef && V.isMasterDef(V.defs[c.type])) || it.list[0];
+        let desc = own ? own.props.desc.trim() : V.descOf ? V.descOf(m, km ? [km, ...same] : same) : V.defs[m.type].name;
+        const lamp = it.list.find((c) => /^lamp/.test(c.type));
+        if (lamp) { const cor = V.lampColor(lamp); if (cor && !desc.toLowerCase().includes(cor.slice(0, -1))) desc += ', ' + cor; }
+        if (!groups.has(desc)) groups.set(desc, { tags: new Set(), rank: km ? 1 : RANK(V.defs[m.type]) });
+        groups.get(desc).tags.add(it.name);
+      }
+      // três ou mais números seguidos viram "KC1 a KC3"
+      const join = (set) => {
+        const t = [...set].sort((a, b) => a.localeCompare(b, 'pt', { numeric: true })), out = [];
+        const sp = (x) => /^(.*?)(\d+)$/.exec(x) || [x, x, NaN];
+        for (let i = 0; i < t.length;) {
+          let j = i;
+          while (j + 1 < t.length && sp(t[j + 1])[1] === sp(t[j])[1] && +sp(t[j + 1])[2] === +sp(t[j])[2] + 1) j++;
+          if (j - i >= 2) out.push(`${t[i]} a ${t[j]}`); else out.push(...t.slice(i, j + 1));
+          i = j + 1;
+        }
+        return out.join(', ');
+      };
+      return [...groups].map(([desc, g]) => ({ desc, tags: join(g.tags), qty: g.tags.size, rank: g.rank }))
+        .sort((a, b) => a.rank - b.rank || a.tags.localeCompare(b.tags, 'pt', { numeric: true }));
     },
 
     // ============ barra de ferramentas ============
@@ -1566,9 +1602,9 @@
       const base = (this.fileName || 'esquema').replace(/\.vtx$/i, '');
       const page = this.view === 'fbd' ? this.plcName : this.ed.doc.name;
       this.download(new Blob([r.bytes], { type: 'application/dxf' }), base + (all ? ' - todas as folhas' : ' - ' + String(page).replace(/[^\p{L}\p{N}.\- ]+/gu, '_')) + '.dxf');
-      this.toast(`DXF exportado: ${r.count} folha(s) e ${r.count} layout(s) prontos para plotar.` + (r.images ? ' A logo não vai no DXF: insira a imagem no retângulo da camada LOGO.' : ''));
+      this.toast(`DXF exportado: ${r.count} folha(s) e ${r.count} layout(s) prontos para plotar.` + (r.images ? ' A logo não vai no DXF: insira a imagem no retângulo tracejado do carimbo.' : ''));
     },
-    // PDF vetorial (linhas e textos de verdade, sem perda de qualidade no zoom), com as espessuras do Kubik.ctb
+    // PDF vetorial (linhas e textos de verdade, sem perda de qualidade no zoom), com as mesmas linhas finas do PDF que o AutoCAD gera do DXF
     async exportPdf(all) {
       if (this.ed.mode === 'sim') { this.toast('Pare a simulação antes de exportar.'); return; }
       this.toast('Gerando PDF…');
@@ -1607,22 +1643,27 @@
       const autoNo = V.sheetNo(proj, doc);
       Object.assign(p, keep);
       const defLogo = (() => { try { return localStorage.getItem('voltix.defaultLogo') || ''; } catch (e) { return ''; } })();
-      const isEl = this.view === 'el';
-      this.modal(`<h2>Folha e carimbo</h2>
+      const isEl = this.view === 'el' && !doc.cover, cover = !!doc.cover;
+      this.modal(`<h2>${cover ? 'Capa do projeto' : 'Folha e carimbo'}</h2>
         <div class="grid2">
-          <div><label>Formato</label><select id="dFmt">${opts}</select></div>
+          <div><label>Formato</label><select id="dFmt"${cover ? ' disabled' : ''}>${opts}</select></div>
           <div><label>Modelo do carimbo (projeto)</label><select id="dModel">
             <option value="ufs" ${st.model === 'ufs' ? 'selected' : ''}>Padrão de projeto (notas, logo, nº cliente)</option>
             <option value="voltix" ${st.model === 'voltix' ? 'selected' : ''}>Simples (Voltix)</option></select></div>
           ${isEl ? `<div style="grid-column:1/3"><label>Colunas da régua (vazio = padrão do formato: A3 15, A4 10; 0 = sem régua)</label><input id="dCols" type="number" min="0" max="40" value="${p.cols === undefined ? '' : esc(p.cols)}"></div>` : ''}
         </div>
-        <h3 class="sec">Projeto <span>vale para todas as folhas</span></h3>
+        <h3 class="sec">Projeto <span>vale para a capa e todas as folhas</span></h3>
         <div class="grid2">
           <div style="grid-column:1/3"><label>Título</label><input id="dPTitle" value="${esc(st.title)}" placeholder="UFV SELVA"></div>
           <div><label>Nº cliente</label><input id="dClient" value="${esc(st.client)}" placeholder="UFS002-EL2-00003"></div>
-          <div><label>Revisão</label><input id="dRev" value="${esc(st.rev)}"></div>
+          <div><label>Revisão atual</label><div class="rev-now"><b>${esc(V.revNow(st))}</b><button class="btn" type="button" id="dRev">Histórico de revisões…</button></div></div>
           <div><label>Escala (padrão)</label><input id="dScaleP" value="${esc(st.scale)}" placeholder="S/E"></div>
-          <div></div>
+          <div><label>Nº do contrato</label><input id="dContract" value="${esc(st.contract)}"></div>
+          <div style="grid-column:1/3"><label>Identificação do empreendimento</label><input id="dOwner" value="${esc(st.owner)}" placeholder="SELVA ENERGIA S.A."></div>
+          <div style="grid-column:1/3"><label>Empreendimento, 2ª linha (usina, cidade, estado)</label><input id="dPlace" value="${esc(st.place)}" placeholder="UFV SELVA"></div>
+          <div><label>Responsável técnico</label><input id="dResp" value="${esc(st.resp)}"></div>
+          <div><label>CREA (estado/número)</label><input id="dCrea" value="${esc(st.crea)}" placeholder="SP/0000000000"></div>
+          <div class="hint" style="grid-column:1/3">Contrato, empreendimento, responsável e CREA aparecem só na capa.${V.coverOf(proj) ? '' : ' Este projeto ainda não tem capa: use Arquivo → Criar capa.'}</div>
           <div style="grid-column:1/3"><label>Logo da empresa</label>
             <div class="logo-row"><div class="logo-prev" id="dLogoPrev"></div>
               <div><button class="btn" id="dLogoBtn" type="button">Enviar logo…</button> <button class="btn" id="dLogoDel" type="button">Remover</button>
@@ -1635,10 +1676,10 @@
           <div style="grid-column:1/3"><label>Subtítulo 1</label><input id="dTitle" value="${esc(p.title)}" placeholder="DIAGRAMA UNIFILAR GERAL"></div>
           <div style="grid-column:1/3"><label>Subtítulo 2</label><input id="dSub2" value="${esc(p.sub2 || '')}" placeholder="UFV 2,5MW - 25kV"></div>
           <div><label>Escala desta folha</label><input id="dScale" value="${esc(p.scale || '')}" placeholder="padrão do projeto"></div>
-          <div><label>Nº da folha</label><input id="dFl" value="${esc(p.fl || '')}" placeholder="automático: ${esc(autoNo || '—')}"></div>
-          <div style="grid-column:1/3"><label class="chk"><input type="checkbox" id="dFlSkip" ${p.flSkip ? 'checked' : ''}> Não numerar esta folha (não entra na contagem)</label></div>
+          <div${cover ? ' hidden' : ''}><label>Nº da folha</label><input id="dFl" value="${esc(p.fl || '')}" placeholder="automático: ${esc(autoNo || '—')}"></div>
+          <div style="grid-column:1/3"${cover ? ' hidden' : ''}><label class="chk"><input type="checkbox" id="dFlSkip" ${p.flSkip ? 'checked' : ''}> Não numerar esta folha (não entra na contagem)</label></div>
           <div style="grid-column:1/3"><label>Notas</label><textarea id="dNotes" rows="4" placeholder="1. ...">${esc(p.notes || '')}</textarea><div class="warn" id="wNotes"></div></div>
-          <div style="grid-column:1/3"><label>Documentos de referência</label><textarea id="dRefs" rows="2">${esc(p.refs || '')}</textarea><div class="warn" id="wRefs"></div></div>
+          <div style="grid-column:1/3"${cover ? ' hidden' : ''}><label>Documentos de referência</label><textarea id="dRefs" rows="2">${esc(p.refs || '')}</textarea><div class="warn" id="wRefs"></div></div>
         </div>
         <details class="sec"><summary>Campos do carimbo simples (Voltix)</summary>
           <div class="grid2">
@@ -1654,7 +1695,7 @@
           fl: q('#dFl').value.trim(), flSkip: q('#dFlSkip').checked, notes: q('#dNotes').value, refs: q('#dRefs').value,
           sheet: q('#dSheet').value, project: q('#dProj').value, author: q('#dAuth').value, date: q('#dDate').value,
         }, q('#dCols') ? { cols: q('#dCols').value === '' ? undefined : +q('#dCols').value } : {}));
-        Object.assign(st, { model: q('#dModel').value, title: q('#dPTitle').value, client: q('#dClient').value, rev: q('#dRev').value, scale: q('#dScaleP').value, logo });
+        Object.assign(st, { model: q('#dModel').value, title: q('#dPTitle').value, client: q('#dClient').value, scale: q('#dScaleP').value, owner: q('#dOwner').value, place: q('#dPlace').value, resp: q('#dResp').value, crea: q('#dCrea').value, contract: q('#dContract').value, logo });
         try {
           if (q('#dLogoDef').checked && logo) localStorage.setItem('voltix.defaultLogo', logo);
           else if (!q('#dLogoDef').checked && defLogo && defLogo === logo) localStorage.removeItem('voltix.defaultLogo');
@@ -1682,16 +1723,20 @@
       // aviso quando notas / documentos não cabem no espaço do carimbo
       const warn = (key, ta, w) => {
         const pg = V.PAGES[q('#dFmt').value];
+        if (cover) { const F = V.capaFit(proj, q(ta).value); q(w).textContent = key === 'notes' && F.over ? `As notas têm ${F.lines.length} linhas e só cabem ${F.max} na capa.` : ''; return; }
         if (!pg || q('#dModel').value !== 'ufs') { q(w).textContent = ''; return; }
         const cols = q('#dCols') ? q('#dCols').value : undefined;
         const G = isEl ? V.colGrid({ page: { format: q('#dFmt').value, cols: cols === '' ? undefined : cols } }) : null;
         const F = V.stampFit(pg, key, q(ta).value, G);
-        q(w).textContent = F.over ? `O texto tem ${F.lines.length} linhas no carimbo e só cabem ${F.max}; o resto fica cortado (…).` : '';
+        q(w).textContent = F.over ? `O texto tem ${F.lines.length} linhas no carimbo e só cabem ${F.max}; o resto fica cortado.` : '';
       };
       const upd = () => { warn('notes', '#dNotes', '#wNotes'); warn('refs', '#dRefs', '#wRefs'); };
       q('#dNotes').oninput = upd; q('#dRefs').oninput = upd; q('#dFmt').onchange = upd; q('#dModel').onchange = upd;
       upd();
-      const target = { notes: '#dNotes', refs: '#dRefs', logo: '#dLogoBtn', title: '#dTitle', client: '#dClient', rev: '#dRev', scale: '#dScale', fl: '#dFl' }[focus];
+      // o histórico abre depois de gravar o que já foi preenchido aqui
+      q('#dRev').onclick = () => { card.querySelector('[data-ok]').click(); this.revisionsDialog(); };
+      if (focus === 'revs') { q('#dRev').click(); return; }
+      const target = { notes: '#dNotes', refs: '#dRefs', logo: '#dLogoBtn', owner: '#dOwner', crea: '#dCrea', resp: '#dResp', contract: '#dContract', title: '#dTitle', client: '#dClient', rev: '#dRev', scale: '#dScale', fl: '#dFl' }[focus];
       if (target) { const el = q(target); el.scrollIntoView({ block: 'center' }); el.focus(); if (el.select) el.select(); }
     },
     // lê a imagem da logo: SVG fica como está; PNG/JPG são reduzidos (máx. 600×300) para não pesar no arquivo

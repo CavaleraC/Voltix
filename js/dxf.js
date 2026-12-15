@@ -2,48 +2,53 @@
  *
  * A folha é desenhada pelo mesmo código da tela, mas num "contexto de desenho" que grava linhas, arcos,
  * círculos, textos e imagens (lista de exibição em mm). Essa lista vira:
- *   • DXF: espaço do modelo com as folhas lado a lado + um layout por folha (FL.01, FL.02…), com viewport 1:1,
- *     página "A3" / "A4", DWG To PDF.pc3, papel ISO full bleed, janela da folha e estilo Kubik.ctb —
- *     igual ao projeto UFS; camadas e cores (BYLAYER) iguais ao QTA_CLP_Revisado_R3.
- *   • PDF vetorial: uma página por folha, traços e textos em preto com as espessuras do Kubik.ctb.
+ *   • DXF, organizado como o projeto UFS002-EL2-00002: espaço do modelo com o desenho e a régua de colunas de cada folha
+ *     lado a lado; um layout por folha (FL1, FL2…) com o bloco do formato (FORMATO_A3_CAPA ou FORMATO A3_CORPO, campos em
+ *     atributos) e uma viewport travada na camada EL_VIEWPORT; papel ISO full bleed, DWG To PDF.pc3 e estilo Kubik.ctb.
+ *   • PDF vetorial: uma página por folha, em preto, com a fonte de traço e só duas classes de
+ *     linha, como o AutoCAD plota o DXF: moldura e traços com largura própria (0,45 mm ou mais) e todo o resto em linha fina.
+ * Camadas e cores (BYLAYER): fases EL2 amarelo, neutro EL4 ciano, terra EL5 azul, textos principais TEXTO amarelo,
+ * textos auxiliares TEXTO_REF verde, contorno de dispositivos CONTORNO vermelho tracejado.
  */
 (function () {
   const V = window.Voltix;
 
   // ---------- Kubik.ctb: cores ACI 1–8 plotam em preto com estas espessuras (mm) ----------
   V.CTB = { name: 'Kubik.ctb', pens: { 1: 0.18, 2: 0.25, 3: 0.35, 4: 0.45, 5: 0.53, 6: 0.18, 7: 0.35, 8: 0.09 } };
-  const PEN_ORDER = [8, 1, 2, 7, 4, 5];
-  V.ctbPen = (mm) => {
-    let best = 7, d = 1e9;
-    for (const a of PEN_ORDER) { const e = Math.abs(V.CTB.pens[a] - mm); if (e < d - 1e-9) { d = e; best = a; } }
-    return best;
-  };
-  // camadas (padrão do QTA_CLP_Revisado_R3): nome → [cor ACI, tipo de linha, plota?]
+  // espessura no PDF e na impressão: no PDF que o AutoCAD gera do DXF, só os traços com largura própria (moldura, carimbo)
+  // saem grossos; fases, neutro, símbolos e textos saem todos na mesma linha fina
+  V.PLOT_THIN = 0.1; V.PLOT_WIDE = 0.45;
+  V.plotPen = (mm) => (mm >= V.PLOT_WIDE ? mm : V.PLOT_THIN);
+  // camadas do padrão: nome → [cor ACI, tipo de linha, plota?]
   V.DXF_LAYERS = {
     0: [7, 'CONTINUOUS', true],
-    FORMULARIO: [7, 'CONTINUOUS', true], // moldura, régua de colunas, grupos, carimbo (linhas)
-    FORMULARIO_TXT: [2, 'CONTINUOUS', true], // rótulos do carimbo e números da régua (como no FORMATO A3_CORPO)
-    CARIMBO: [3, 'CONTINUOUS', true], // campos preenchidos: título, subtítulos, nº cliente, rev., escala, folha, grupos
-    TEXTO: [2, 'CONTINUOUS', true], // nomes, bornes, títulos
-    TEXTO_REF: [3, 'CONTINUOUS', true], // referências cruzadas (folha-coluna)
-    EL2: [2, 'CONTINUOUS', true], // condutores
-    EL4: [4, 'CONTINUOUS', true],
-    EL5: [5, 'CONTINUOUS', true],
+    FORMATO: [7, 'CONTINUOUS', true], // moldura e carimbo das folhas do corpo
+    '56_FORMATO': [7, 'CONTINUOUS', true], // capa
+    EL_VIEWPORT: [6, 'CONTINUOUS', false], // moldura das viewports (não plota)
+    LIMITE_FOLHA: [7, 'CONTINUOUS', false], // limite de cada folha no espaço do modelo (não plota)
+    TEXTO: [2, 'CONTINUOUS', true], // nomes, títulos e rótulos
+    FORMULARIO: [7, 'CONTINUOUS', true], // régua de colunas e grupos
+    TEXTO_REF: [3, 'CONTINUOUS', true], // bornes, especificações, referências e campos preenchidos do carimbo
+    EL2: [2, 'CONTINUOUS', true], // fases e comando
+    EL4: [4, 'CONTINUOUS', true], // neutro
+    EL5: [5, 'CONTINUOUS', true], // terra (PE)
     DIAGRAMA: [2, 'CONTINUOUS', true], // linhas, retângulos e elipses desenhados à mão
     SIMBOLOGIA: [2, 'CONTINUOUS', true], // símbolos
-    CONTORNO: [1, 'DASHED', true],
-    LOGO: [8, 'CONTINUOUS', true],
-    VIEWPORT: [8, 'CONTINUOUS', false], // moldura das viewports (não plota)
+    CONTORNO: [1, 'DASHED', true], // limite de dispositivos
+    IMPRESSO: [2, 'CONTINUOUS', true], // linhas de tabelas
+    HACHURA: [8, 'CONTINUOUS', true],
   };
   // componentes que não viram bloco (textos livres e a tabela de materiais)
   V.DXF_NOBLOCK = new Set(['text', 'bom']);
   V.PAPER_MM = { A3L: [420, 297], A4L: [297, 210], A4P: [210, 297] };
-  // configuração de plotagem por formato (igual ao layout FL1 do projeto UFS)
+  // configuração de plotagem por formato (igual aos layouts do projeto UFS)
   const PLOT = {
-    A3L: { setup: 'A3', media: 'ISO_full_bleed_A3_(297.00_x_420.00_MM)', pw: 297, ph: 420, rot: 1 },
-    A4L: { setup: 'A4', media: 'ISO_full_bleed_A4_(210.00_x_297.00_MM)', pw: 210, ph: 297, rot: 1 },
+    A3L: { setup: 'A3', media: 'ISO_full_bleed_A3_(420.00_x_297.00_MM)', pw: 420, ph: 297, rot: 0 },
+    A4L: { setup: 'A4', media: 'ISO_full_bleed_A4_(297.00_x_210.00_MM)', pw: 297, ph: 210, rot: 0 },
     A4P: { setup: 'A4 retrato', media: 'ISO_full_bleed_A4_(210.00_x_297.00_MM)', pw: 210, ph: 297, rot: 0 },
   };
+  // A3 do padrão: o modelo é um pouco maior que o papel (a viewport de 250,37 mm mostra 268 mm)
+  const MS_A3 = 268 / 250.3743;
   V.mmPerUnit = (fmt) => { const pg = V.PAGES[fmt], p = V.PAPER_MM[fmt]; return pg && p ? p[0] / pg.w : 0.25; };
 
   const cssCtx = document.createElement('canvas').getContext('2d');
@@ -59,8 +64,77 @@
   };
   const lum = (rgb) => (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255;
   const whiteish = (c) => { const p = parseColor(c); return p[3] < 0.15 || lum(p) > 0.92; };
-  const bluish = (c) => { const p = parseColor(c); return p[2] > p[0] + 60 && p[2] > p[1] + 30; };
   const area = (pts) => { let s = 0; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; s += a[0] * b[1] - b[0] * a[1]; } return Math.abs(s / 2); };
+
+  // camada de um traço/texto conforme a fase do desenho; ctx.vxLayer (polo de neutro, terra…) tem prioridade
+  const layerFor = (ctx, kind, ph) => {
+    if (kind === 'text') return ph === 'page' ? (ctx.dxfField ? 'TEXTO_REF' : 'TEXTO') : ctx.vxText === 'main' ? 'TEXTO' : 'TEXTO_REF';
+    return ctx.vxLayer || { page: 'FORMULARIO', shape: 'DIAGRAMA', wire: 'EL2', comp: 'SIMBOLOGIA' }[ph] || '0';
+  };
+
+  // ---------- função de cada condutor: neutro → EL4, terra → EL5, o resto → EL2 ----------
+  // Parte das fontes (N, PE), da barra de terra e dos rótulos de rede e segue pelos fios, pelos polos dos dispositivos
+  // (bornes 1-2, 3-4, 5-6, 7-8…) e pelas referências entre folhas. Rede que também toca uma fase fica como fase.
+  const localTerms = (c, d) => (typeof d.terms === 'function' ? d.terms(c) : d.terms) || [];
+  const netRoles = (project) => {
+    const uf = new V.UF(), role = new Map(), seeds = [], byNet = {};
+    for (const s of (project && project.sheets) || []) {
+      if (s.legend) continue;
+      for (const [a, b] of V.buildTopo(s).unions) uf.u(a, b);
+      for (const c of s.comps) {
+        const d = V.defs[c.type]; if (!d) continue;
+        const T = localTerms(c, d), nd = (i) => c.id + ':' + i;
+        if (d.netLabel && c.props.name) { (byNet[c.props.name] = byNet[c.props.name] || []).push(nd(0)); const m = /^(N|PE)(?:[^A-Za-z]|$)/i.exec(c.props.name); if (m) seeds.push([nd(0), m[1].toUpperCase()]); }
+        if (c.type === 'earth') seeds.push([nd(0), 'PE']);
+        if (d.isSource && d.sources) { const m = d.sources(c, null) || {}; for (const i of Object.keys(m)) seeds.push([nd(i), V.isPhase(m[i]) ? 'F' : V.potBase(m[i])]); }
+        if (/^trafo/.test(c.type)) T.forEach((t, i) => { if (/^n$/i.test(t[2])) seeds.push([nd(i), 'N']); });
+        if (c.type === 'borne') uf.u(nd(0), nd(1));
+        if (/^cabo/.test(c.type)) for (let i = 0; i < T.length / 2; i++) uf.u(nd(i), nd(i + T.length / 2));
+        T.forEach((t, i) => { const a = String(t[2]); if (!/^\d+$/.test(a) || +a % 2 === 0) return; const j = T.findIndex((q) => String(q[2]) === String(+a + 1)); if (j >= 0) uf.u(nd(i), nd(j)); });
+      }
+    }
+    for (const L of Object.values(byNet)) for (let i = 1; i < L.length; i++) uf.u(L[0], L[i]);
+    for (const [n, r] of seeds) { if (!['N', 'PE', 'F'].includes(r)) continue; const k = uf.f(n), o = role.get(k); role.set(k, o && o !== r ? 'F' : r); }
+    return (n) => ({ N: 'EL4', PE: 'EL5' }[role.get(uf.f(n))] || null);
+  };
+  let LIC = null;
+  V.layerInfo = (ed) => {
+    const doc = ed.doc, U = ed.topo && ed.topo.unions;
+    if (LIC && LIC.U === U && LIC.doc === doc) return LIC.info;
+    const of = ed.columns && ed.app ? netRoles(ed.app.project) : () => null;
+    const W = new Map(doc.wires.map((w) => [w.id, of(w.id)])), N = new Map();
+    const info = {
+      wire: (w) => W.get(w.id) || null, byId: (id) => W.get(id) || null,
+      dot: (k) => { const [x, y] = k.split(',').map(Number); for (const w of doc.wires) { const l = W.get(w.id); if (l && V.onWire(x, y, w)) return l; } return null; },
+      nx: (c) => {
+        if (N.has(c.id)) return N.get(c.id);
+        const d = V.defs[c.type], by = new Map();
+        localTerms(c, d).forEach((t, i) => { const l = of(c.id + ':' + i); if (!by.has(t[0])) by.set(t[0], []); by.get(t[0]).push(l); });
+        const r = [...by].filter(([, L]) => L[0] && L.every((l) => l === L[0])).map(([x, L]) => ({ x, layer: L[0] }));
+        N.set(c.id, r); return r;
+      },
+    };
+    LIC = { U, doc, info };
+    return info;
+  };
+  // ---------- tela com as cores do desenho: troca as cores do canvas pelas cores das camadas ----------
+  const layCol = (l) => V.ACI[(V.DXF_LAYERS[l] || [7])[0]];
+  V.cadCtx = (real, st) => {
+    const with_ = (prop, col, fn) => { const k = real[prop]; real[prop] = col; fn(); real[prop] = k; };
+    const faint = (v) => typeof v !== 'string' || whiteish(v) || lum(parseColor(v)) > 0.82 || parseColor(v)[3] < 0.3;
+    const own = {
+      stroke: () => (real.vxRaw ? real.stroke() : whiteish(real.strokeStyle) ? undefined : with_('strokeStyle', layCol(layerFor(real, 'line', st.phase)), () => real.stroke())),
+      strokeRect: (...a) => (real.vxRaw ? real.strokeRect(...a) : with_('strokeStyle', layCol(layerFor(real, 'line', st.phase)), () => real.strokeRect(...a))),
+      fill: () => (real.vxRaw || real.vxBg ? real.fill() : faint(real.fillStyle) ? undefined : with_('fillStyle', layCol(layerFor(real, 'line', st.phase)), () => real.fill())),
+      fillRect: (...a) => (real.vxRaw || real.vxBg ? real.fillRect(...a) : faint(real.fillStyle) ? undefined : with_('fillStyle', layCol(layerFor(real, 'line', st.phase)), () => real.fillRect(...a))),
+      fillText: (...a) => with_('fillStyle', layCol(layerFor(real, 'text', st.phase)), () => real.fillText(...a)),
+    };
+    const bound = {};
+    return new Proxy(real, {
+      get(t, p) { if (own[p]) return own[p]; const v = t[p]; return typeof v === 'function' ? bound[p] || (bound[p] = v.bind(t)) : v; },
+      set(t, p, v) { t[p] = v; return true; },
+    });
+  };
 
   // ---------- gravador: contexto de desenho falso → lista de exibição em mm (y para cima) ----------
   class Rec {
@@ -71,6 +145,12 @@
       this.textAlign = 'start'; this.textBaseline = 'alphabetic'; this.globalAlpha = 1; this.dash = [];
       this.lineCap = 'butt'; this.lineJoin = 'miter'; this.shadowBlur = 0; this.shadowColor = 'transparent';
       this.subs = []; this.cur = null; this.dxfField = false;
+      this.vxRec = true; this.vxDirect = true; this.vxWf = 1; this.vxLayer = null; this.vxText = null;
+    }
+    // formato da folha: a régua entra no desenho (modelo) e a moldura com carimbo fica à parte (papel)
+    formatItems(F) {
+      this.S.items.push(...F.model); this.S.paper = F.paper ? F.paper.filter((i) => i.t !== 'logo') : null;
+      this.S.geo = F.g; this.S.cover = !!F.cover;
     }
     T(x, y) { const m = this.m; return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]; }
     P(p) { const S = this.S; return [(p[0] - S.x0) * S.k, (S.H - p[1]) * S.k]; } // mundo → mm
@@ -124,19 +204,11 @@
       for (let i = 1; i <= 10; i++) { const t = i / 10, u = 1 - t; this.cur.pts.push([u * u * p0[0] + 2 * u * t * c[0] + t * t * e[0], u * u * p0[1] + 2 * u * t * c[1] + t * t * e[1]]); }
       this.cur.only = false;
     }
-    // camada conforme a fase do desenho (moldura, formas, fios, símbolos)
-    layer(kind) {
-      const ph = this.S.phase;
-      if (kind === 'text') {
-        if (ph === 'page') return this.dxfField ? 'CARIMBO' : 'FORMULARIO_TXT';
-        return ph === 'comp' && bluish(this.fillStyle) ? 'TEXTO_REF' : 'TEXTO';
-      }
-      return { page: 'FORMULARIO', shape: 'DIAGRAMA', wire: 'EL2', comp: 'SIMBOLOGIA' }[ph] || '0';
-    }
+    layer(kind) { return layerFor(this, kind, this.S.phase); }
     push(it) { this.S.items.push(it); }
     stroke() {
       if (whiteish(this.strokeStyle) || this.globalAlpha < 0.15) return;
-      const lay = this.layer('line'), lt = this.dash.length ? (this.S.phase === 'comp' ? 'HIDDEN' : 'DASHED') : null;
+      const lay = this.layer('line'), lt = this.dash.length && lay !== 'CONTORNO' ? (this.S.phase === 'comp' ? 'HIDDEN' : 'DASHED') : null;
       const lwmm = this.lineWidth * this.sc() * this.S.k, w = (this.S.phase === 'page' || this.S.phase === 'shape') && lwmm >= 0.45 ? lwmm : 0;
       for (const s of this.subs) {
         if (s.only && s.arc && !w) { this.pushArc(s.arc, lay, lt); continue; }
@@ -182,10 +254,10 @@
         if (!ln.trim()) return;
         const h = px * this.sc() * this.S.k * 0.7;
         if (h <= 0) return;
-        const wd = this.measureText(ln).width * this.sc() * this.S.k;
+        const wf = this.vxWf || 1, wd = V.romansWidth(dxfText(ln), h) * wf;
         const al = this.textAlign, bl = this.textBaseline;
         this.push({
-          t: 'text', p: this.P(this.T(x, y + i * px * 1.2)), s: ln, h, wd, rot: ang, bold, layer: this.layer('text'),
+          t: 'text', p: this.P(this.T(x, y + i * px * 1.2)), s: ln, h, wd, wf, rot: ang, bold, layer: this.layer('text'),
           ha: al === 'center' ? 1 : al === 'right' || al === 'end' ? 2 : 0,
           va: bl === 'middle' ? 2 : bl === 'top' || bl === 'hanging' ? 3 : bl === 'bottom' || bl === 'ideographic' ? 1 : 0,
         });
@@ -202,7 +274,7 @@
   // Grava uma folha (elétrica ou de CLP): lista de exibição em mm, com saltos de fios cortando o condutor horizontal
   V.recordDoc = (ed) => {
     const fmt = ed.doc.page.format, pg = V.PAGES[fmt], k = V.mmPerUnit(fmt);
-    const b = pg ? [0, 0, pg.w, pg.h] : ed.contentBox();
+    const b = pg ? V.pageRect(pg) : ed.contentBox();
     const S = { items: [], k, H: b[3], x0: b[0], phase: 'wire', fmt: pg ? fmt : 'A3L', w: (b[2] - b[0]) * k, h: (b[3] - b[1]) * k, name: ed.doc.name, title: (ed.doc.page && ed.doc.page.title) || '' };
     const X = new Rec(S);
     const proxy = new Proxy(X, { get: (t, p) => (p in t ? t[p] : () => undefined), set: (t, p, v) => { t[p] = v; return true; } });
@@ -263,7 +335,9 @@
         const ed = kind === 'fbd' ? app.fbd : app.ed;
         if (kind === 'fbd') app.plcName = d.name; else app.sheetId = d.id;
         ed.topo = V.buildTopo(ed.doc);
-        sheets.push(V.recordDoc(ed));
+        const rs = V.recordDoc(ed);
+        rs.no = V.sheetNo(app.project, d);
+        sheets.push(rs);
       }
     } finally {
       app.sheetId = keep.sheet; app.plcName = keep.plc;
@@ -276,12 +350,7 @@
   // ---------- texto e bytes ANSI 1252 ----------
   const CP1252 = '€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ';
   const inCp = (ch) => { const c = ch.codePointAt(0); return c < 128 || (c >= 0xa0 && c <= 0xff) || CP1252.includes(ch); };
-  // larguras reais da fonte ROMANS (romans.shx do AutoCAD; altura de maiúscula = 21 unidades), agrupadas por largura
-  const ROMW = (() => {
-    const T = { 7:"\u00f8", 8: "Iil|\u00cc\u00cd\u00ce\u00cf", 9: "\u00b0", 10: "!',.:;j", 11: "\u00b2\u00ec\u00ed\u00ee\u00ef\u0119\u0142\u2082", 12: "`ft\u0165", 13: "]r\u00a1\u00aa\u00ba\u0159\u0445", 14: "\"()[{}\u0104\u0437\u0443", 15: "\u0105\u0118", 16: "*JTvy\u00fd\u00ff\u0164\u0422\u0423\u0425\u043a", 17: "Lksxz\u00bf\u015b\u0161\u017a\u017c\u017e\u0413\u0433\u0441\u044d\u044f", 18: "?AFVYce\u00a2\u00a3\u00ab\u00bb\u00c0\u00c1\u00c2\u00c3\u00c4\u00c5\u00dd\u00df\u00e7\u00e8\u00e9\u00ea\u00eb\u00f7\u0107\u010d\u011b\u0141\u0394\u0410\u0417\u0435\u043b\u0447\u044a\u044c", 19: "Eabdghnopqu\u00c6\u00c8\u00c9\u00ca\u00cb\u00e0\u00e1\u00e2\u00e3\u00e4\u00e5\u00f1\u00f2\u00f3\u00f4\u00f5\u00f6\u00f9\u00fa\u00fb\u00fc\u010f\u011a\u0144\u0148\u0151\u016f\u0171\u0415\u042d\u0430\u0431\u0432\u0434\u0438\u0439\u043d\u043e\u043f\u0440\u0446\u2205", 20: "$0123456789SXZ\u00a7\u00b5\u00e6\u015a\u0160\u0179\u017b\u017d\u03a9\u03c6\u041a\u041b\u0420\u0421\u042c\u042f\u20ac\u2302", 21: " #BCDGKPR\u0080\u00a0\u00c7\u00d2\u00d3\u00d4\u0106\u010c\u010e\u0158\u0411\u0427\u042a\u044b\u20a0", 22: "/HNOQU\\^w\u00a5\u00d1\u00d5\u00d6\u00d8\u00d9\u00da\u00db\u00dc\u0143\u0147\u0150\u016e\u0170\u0412\u0418\u0419\u041d\u041e\u041f\u0426\u0436\u043c\u0444\u20a7\u2126\u221e\u2220", 24: "%<>MW_\u0414\u0416\u041c\u042b\u044e\u2104\u214a", 26: "&+-=~\u00b1\u0424\u042e\u2248\u2260\u2261\u2264", 27: "@", 28: "\u00bc\u00bd\u0442\u0448\u0449", 29: "\u0428\u0429", 30: "m"}, W = {};
-    for (const [w, chars] of Object.entries(T)) for (const ch of chars) W[ch] = Math.max(8, +w);
-    return W;
-  })();
+  const ROMW = V.ROMW;
   // caracteres que a ROMANS não tem (o AutoCAD mostraria "?") → equivalentes que ela tem
   const SYM_SUB = { '→': '->', '←': '<-', '↑': '^', '↓': 'v', '▽': 'v', '△': '^', '▸': '>', '▶': '>', '≥': '>=', '≤': '<=', 'Ω': 'Ohm', '√': 'R', '−': '-', '—': '-', '–': '-', '…': '...', '•': '-', '·': '/', '×': 'x', '³': '3', '¹': '1', '´': "'", '¨': '', '⊐': ']', '“': '"', '”': '"', '‘': "'", '’': "'" };
   const dxfText = (s) => [...String(s)].map((ch) => {
@@ -290,8 +359,7 @@
     const b = ch.normalize('NFD')[0];
     return ROMW[b] ? b : '?';
   }).join('');
-  const romansWidth = (s, h) => { let u = 0; for (const ch of s) u += ROMW[ch] || 19; return (u / 21) * h; };
-  V.romansWidth = romansWidth; V.dxfText = dxfText;
+  V.dxfText = dxfText;
   const encDxf = (s) => [...String(s)].map((ch) => (inCp(ch) ? ch : '\\U+' + ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0'))).join('');
   const toBytes = (str) => {
     const out = new Uint8Array(str.length);
@@ -303,6 +371,7 @@
     return out;
   };
   const f = (n) => (Math.round(n * 1e6) / 1e6).toString();
+  const f3 = (n) => (Math.round(n * 1e3) / 1e3).toString();
 
   // ---------- DXF AutoCAD 2000 ----------
   // Blocos dos componentes: a geometria vai para a definição do bloco (coordenadas locais, em mm, sem giro nem espelho);
@@ -348,7 +417,7 @@
           else if (it.t === 'solid') geo.push({ t: 'solid', pts: it.pts.map(L), layer: it.layer });
         }
         // descrição que não aparece no desenho: atributo invisível (sai na extração de dados do AutoCAD)
-        if (cp.named && !hasDesc) txt.push({ tag: 'DESCRICAO', invisible: true, it: { t: 'text', s: cp.desc, h: 2, p: cp.o, rot: 0, ha: 0, va: 0, layer: 'TEXTO' }, lp: [0, 0], lrot: 0 });
+        if (cp.named && !hasDesc) txt.push({ tag: 'DESCRICAO', invisible: true, it: { t: 'text', s: cp.desc, h: 2, wf: 1, p: cp.o, rot: 0, ha: 0, va: 0, layer: 'TEXTO' }, lp: [0, 0], lrot: 0 });
         const key = cp.type + '|' + JSON.stringify(geo) + '|' + txt.map((x) => x.tag).join(',');
         let def = defs.get(key);
         if (!def) {
@@ -364,16 +433,34 @@
     return [...defs.values()];
   };
 
-  V.writeDxf = (sheets, title) => {
+  // folha gravada (mm de papel) → escala do espaço do modelo
+  const toModel = (s0) => {
+    const ms = s0.paper && s0.fmt === 'A3L' ? MS_A3 : 1, q = (p) => [p[0] * ms, p[1] * ms];
+    const s = Object.assign({}, s0, { ms });
+    if (ms === 1) return s;
+    s.items = s0.items.map((i) => {
+      const o = Object.assign({}, i);
+      for (const k of ['p', 'c', 'a', 'b']) if (Array.isArray(i[k])) o[k] = q(i[k]);
+      if (i.pts) o.pts = i.pts.map(q);
+      for (const k of ['h', 'r', 'w', 'wd']) if (i[k]) o[k] = i[k] * ms;
+      return o;
+    });
+    s.comps = (s0.comps || []).map((c) => Object.assign({}, c, { o: q(c.o) }));
+    return s;
+  };
+  const FMT_BLOCK = { A3L: 'FORMATO A3_CORPO', A4L: 'FORMATO A4_CORPO', A4P: 'FORMATO A4_CORPO_RETRATO' };
+
+  V.writeDxf = (recorded, title) => {
+    const sheets = recorded.map(toModel);
     const L = [];
     const g = (c, v) => L.push(String(c), String(v));
     let hs = 0x30;
     const H = () => (hs++).toString(16).toUpperCase();
-    const GAP = 20;
+    const GAP = 60;
     // posição de cada folha no espaço do modelo (lado a lado)
     let ox = 0;
-    for (const s of sheets) { s.ox = ox; ox += s.w + GAP; }
-    const ext = [0, 0, Math.max(10, ox - GAP), Math.max(...sheets.map((s) => s.h), 10)];
+    for (const s of sheets) { s.ox = ox; ox += s.w * s.ms + GAP; }
+    const ext = [0, 0, Math.max(10, ox - GAP), Math.max(...sheets.map((s) => s.h * s.ms), 10)];
     // handles fixos
     const T = {}; for (const n of ['VPORT', 'LTYPE', 'LAYER', 'STYLE', 'VIEW', 'UCS', 'APPID', 'DIMSTYLE', 'BLOCK_RECORD']) T[n] = H();
     const O = { root: H(), group: H(), layouts: H(), psets: H(), psn: H(), normal: H() };
@@ -382,6 +469,17 @@
     const setups = [...new Set(sheets.map((s) => s.fmt))].map((fmt) => ({ fmt, h: H() }));
     const blocks = buildBlocks(sheets);
     for (const b of blocks) { b.br = H(); b.hh = [H(), H()]; }
+    // blocos do formato (moldura + carimbo ou capa): textos fixos no bloco, campos em atributos
+    const fmtBlocks = new Map();
+    for (const s of sheets) {
+      if (!s.paper) continue;
+      const geo = s.paper.filter((i) => !i.tag), key = JSON.stringify(geo);
+      if (!fmtBlocks.has(key)) {
+        const base = s.cover ? 'FORMATO_A3_CAPA' : FMT_BLOCK[s.fmt] || 'FORMATO_CORPO', n = [...fmtBlocks.values()].filter((b) => b.base === base).length;
+        fmtBlocks.set(key, { base, name: n ? `${base}_${n + 1}` : base, geo, attdefs: s.paper.filter((i) => i.tag), br: H(), hh: [H(), H()] });
+      }
+      s.fblock = fmtBlocks.get(key);
+    }
     const layNames = Object.keys(V.DXF_LAYERS);
     const used = new Set();
     const lname = (s) => {
@@ -389,7 +487,7 @@
       let m = n, i = 2; while (used.has(m.toUpperCase())) m = `${n} (${i++})`;
       used.add(m.toUpperCase()); return m;
     };
-    sheets.forEach((s) => (s.layout = lname(s.name)));
+    sheets.forEach((s) => { const m = /^(\d+)\//.exec(s.no || ''); s.layout = lname(m ? 'FL' + +m[1] : s.name); });
 
     // ---- HEADER ----
     g(999, `Voltix - ${title || 'esquema'} - plotar com ${V.CTB.name}`);
@@ -436,7 +534,7 @@
       g(16, 0); g(26, 0); g(36, 1); g(17, 0); g(27, 0); g(37, 0); g(40, f(s0.h * 1.1)); g(41, f(s0.w / s0.h)); g(42, 50); g(43, 0); g(44, 0); g(50, 0); g(51, 0);
       g(71, 0); g(72, 100); g(73, 1); g(74, 3); g(75, 0); g(76, 0); g(77, 0); g(78, 0);
     });
-    const LTYPES = [['ByBlock', '', []], ['ByLayer', '', []], ['CONTINUOUS', 'Solid line', []], ['DASHED', 'Dashed __ __ __', [2.2, -1.2]], ['HIDDEN', 'Hidden __ __', [1.0, -0.8]]];
+    const LTYPES = [['ByBlock', '', []], ['ByLayer', '', []], ['CONTINUOUS', 'Solid line', []], ['DASHED', 'Dashed __ __ __', [2.2, -1.2]]];
     table('LTYPE', LTYPES.length, () => {
       for (const [n, d, pat] of LTYPES) {
         rec('LTYPE', 'AcDbLinetypeTableRecord', n); g(3, d); g(72, 65); g(73, pat.length); g(40, f(pat.reduce((a, b) => a + Math.abs(b), 0)));
@@ -449,73 +547,71 @@
         rec('LAYER', 'AcDbLayerTableRecord', n); g(62, c); g(6, lt); if (!plot) g(290, 0); g(370, -3); g(390, O.normal);
       }
     });
-    table('STYLE', 2, () => {
-      for (const [n, font] of [['Standard', 'txt'], ['ROMANS', 'romans.shx']]) { rec('STYLE', 'AcDbTextStyleTableRecord', n); g(40, 0); g(41, 1); g(50, 0); g(71, 0); g(42, 2.5); g(3, font); g(4, ''); }
+    table('STYLE', 3, () => {
+      for (const [n, font, h] of [['Standard', 'arial.ttf', 0], ['ROMANS', 'romans.shx', 0], ['FORMATO', 'romans.shx', 0]]) { rec('STYLE', 'AcDbTextStyleTableRecord', n); g(40, h); g(41, 1); g(50, 0); g(71, 0); g(42, 2.5); g(3, font); g(4, ''); }
     });
     table('VIEW', 0, () => {});
     table('UCS', 0, () => {});
     table('APPID', 1, () => { rec('APPID', 'AcDbRegAppTableRecord', 'ACAD'); });
     table('DIMSTYLE', 1, () => { rec('DIMSTYLE', 'AcDbDimStyleTableRecord', 'Standard'); }, () => { g(100, 'AcDbDimStyleTable'); g(71, 0); });
     const brs = [['*Model_Space', BRm, LOm], ...sheets.map((s, i) => [i === 0 ? '*Paper_Space' : '*Paper_Space' + (i - 1), BRp[i], LO[i]])];
-    for (const b of blocks) brs.push([b.name, b.br, 0]);
+    for (const b of [...blocks, ...fmtBlocks.values()]) brs.push([b.name, b.br, 0]);
     g(0, 'TABLE'); g(2, 'BLOCK_RECORD'); g(5, T.BLOCK_RECORD); g(330, 0); g(100, 'AcDbSymbolTable'); g(70, brs.length);
     for (const [n, h, lo] of brs) { g(0, 'BLOCK_RECORD'); g(5, h); g(330, T.BLOCK_RECORD); g(100, 'AcDbSymbolTableRecord'); g(100, 'AcDbBlockTableRecord'); g(2, n); g(340, lo); }
     g(0, 'ENDTAB');
     g(0, 'ENDSEC');
 
     // ---- entidades ----
-    const ent = (type, owner, layer, paper, lt) => { g(0, type); g(5, H()); g(330, owner); g(100, 'AcDbEntity'); if (paper) g(67, 1); g(8, layer); if (lt) g(6, lt); };
+    const ent = (type, owner, layer, paper, lt) => { g(0, type); g(5, H()); g(330, owner); g(100, 'AcDbEntity'); if (paper) g(67, 1); g(8, layer); if (lt) g(6, 'DASHED'); if (lt === 'HIDDEN') g(48, 0.5); };
     // corpo AcDbText (TEXT, ATTRIB e ATTDEF): posição, altura, valor, giro, fator de largura, estilo e alinhamento
     const textBody = (it, p, rot) => {
-      const s = dxfText(it.s), est = romansWidth(s, it.h);
+      const s = dxfText(it.s);
       g(100, 'AcDbText'); g(10, f(p[0])); g(20, f(p[1])); g(30, 0); g(40, f(it.h)); g(1, encDxf(s));
       if (Math.abs(rot || 0) > 1e-6) g(50, f(((rot % 360) + 360) % 360));
-      // a ROMANS é mais larga que a fonte da tela: comprime para ocupar a mesma largura (não invade células e caixas)
-      // (alvo 97 % da largura da tela: margem para as pontas dos traços da ROMANS)
-      if (it.wd && est > it.wd * 0.97) g(41, f(Math.max(0.35, (it.wd * 0.97) / est)));
+      if (Math.abs((it.wf || 1) - 1) > 0.004) g(41, f(Math.round(it.wf * 1000) / 1000));
       g(7, 'ROMANS'); if (it.ha) g(72, it.ha);
       if (it.ha || it.va) { g(11, f(p[0])); g(21, f(p[1])); g(31, 0); }
     };
-    const writeItems = (items, owner, dx, skip) => {
+    const writeItems = (items, owner, dx, skip, paper) => {
       for (let n = 0; n < items.length; n++) {
         if (skip && skip.has(n)) continue;
         const it = items[n];
         const X = (p) => p[0] + dx;
         if (it.t === 'poly') {
           if (it.pts.length === 2 && !it.closed && !it.w) {
-            ent('LINE', owner, it.layer, false, it.lt); g(100, 'AcDbLine');
+            ent('LINE', owner, it.layer, !!paper, it.lt); g(100, 'AcDbLine');
             g(10, f(X(it.pts[0]))); g(20, f(it.pts[0][1])); g(30, 0); g(11, f(X(it.pts[1]))); g(21, f(it.pts[1][1])); g(31, 0);
           } else {
-            ent('LWPOLYLINE', owner, it.layer, false, it.lt); g(100, 'AcDbPolyline'); g(90, it.pts.length); g(70, it.closed ? 1 : 0); g(43, f(it.w || 0));
+            ent('LWPOLYLINE', owner, it.layer, !!paper, it.lt); g(100, 'AcDbPolyline'); g(90, it.pts.length); g(70, it.closed ? 1 : 0); g(43, f(it.w || 0));
             for (const p of it.pts) { g(10, f(X(p))); g(20, f(p[1])); }
           }
         } else if (it.t === 'circle') {
-          ent('CIRCLE', owner, it.layer, false, it.lt); g(100, 'AcDbCircle'); g(10, f(X(it.c))); g(20, f(it.c[1])); g(30, 0); g(40, f(it.r));
+          ent('CIRCLE', owner, it.layer, !!paper, it.lt); g(100, 'AcDbCircle'); g(10, f(X(it.c))); g(20, f(it.c[1])); g(30, 0); g(40, f(it.r));
         } else if (it.t === 'arc') {
-          ent('ARC', owner, it.layer, false, it.lt); g(100, 'AcDbCircle'); g(10, f(X(it.c))); g(20, f(it.c[1])); g(30, 0); g(40, f(it.r)); g(100, 'AcDbArc'); g(50, f(it.a0)); g(51, f(it.a1));
+          ent('ARC', owner, it.layer, !!paper, it.lt); g(100, 'AcDbCircle'); g(10, f(X(it.c))); g(20, f(it.c[1])); g(30, 0); g(40, f(it.r)); g(100, 'AcDbArc'); g(50, f(it.a0)); g(51, f(it.a1));
         } else if (it.t === 'dot') { // ponto cheio: polilinha "rosca" com largura = raio
-          ent('LWPOLYLINE', owner, it.layer); g(100, 'AcDbPolyline'); g(90, 2); g(70, 1); g(43, f(it.r));
+          ent('LWPOLYLINE', owner, it.layer, !!paper); g(100, 'AcDbPolyline'); g(90, 2); g(70, 1); g(43, f(it.r));
           g(10, f(X(it.c) - it.r / 2)); g(20, f(it.c[1])); g(42, 1); g(10, f(X(it.c) + it.r / 2)); g(20, f(it.c[1])); g(42, 1);
         } else if (it.t === 'solid') {
           const P = it.pts.slice(); while (P.length < 4) P.push(P[P.length - 1]);
-          ent('SOLID', owner, it.layer); g(100, 'AcDbTrace');
+          ent('SOLID', owner, it.layer, !!paper); g(100, 'AcDbTrace');
           [0, 1, 3, 2].forEach((j, i) => { g(10 + i, f(X(P[j]))); g(20 + i, f(P[j][1])); g(30 + i, 0); });
         } else if (it.t === 'text') {
-          ent('TEXT', owner, it.layer); textBody(it, [X(it.p), it.p[1]], it.rot);
+          ent('TEXT', owner, it.layer, !!paper); textBody(it, [X(it.p), it.p[1]], it.rot);
           g(100, 'AcDbText'); if (it.va) g(73, it.va);
-        } else if (it.t === 'image') { // a logo não vai no DXF: retângulo de referência na camada LOGO
+        } else if (it.t === 'image') { // a logo não vai no DXF: retângulo de referência na camada HACHURA
           const a = it.a, b = it.b;
-          ent('LWPOLYLINE', owner, 'LOGO', false, 'DASHED'); g(100, 'AcDbPolyline'); g(90, 4); g(70, 1); g(43, 0);
+          ent('LWPOLYLINE', owner, 'HACHURA', !!paper, 'DASHED'); g(100, 'AcDbPolyline'); g(90, 4); g(70, 1); g(43, 0);
           for (const p of [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]]) { g(10, f(p[0] + dx)); g(20, f(p[1])); }
-          ent('TEXT', owner, 'LOGO'); g(100, 'AcDbText'); g(10, f((a[0] + b[0]) / 2 + dx)); g(20, f((a[1] + b[1]) / 2)); g(30, 0); g(40, 2); g(1, 'LOGO (inserir imagem)'); g(7, 'ROMANS'); g(72, 1); g(11, f((a[0] + b[0]) / 2 + dx)); g(21, f((a[1] + b[1]) / 2)); g(31, 0); g(100, 'AcDbText'); g(73, 2);
+          ent('TEXT', owner, 'HACHURA', !!paper); g(100, 'AcDbText'); g(10, f((a[0] + b[0]) / 2 + dx)); g(20, f((a[1] + b[1]) / 2)); g(30, 0); g(40, 2); g(1, 'LOGO (inserir imagem)'); g(7, 'ROMANS'); g(72, 1); g(11, f((a[0] + b[0]) / 2 + dx)); g(21, f((a[1] + b[1]) / 2)); g(31, 0); g(100, 'AcDbText'); g(73, 2);
         }
       }
     };
-    // viewports do layout: principal (id 1) e a da folha (id 2, escala 1:1, janela travada)
-    const viewports = (s, owner) => {
-      const P = PLOT[s.fmt] || PLOT.A3L, W = P.rot ? P.ph : P.pw, Hh = P.rot ? P.pw : P.ph;
+    // conteúdo do layout: viewport principal (id 1), viewport da folha (id 2, travada) e o bloco do formato com os atributos
+    const layoutBody = (s, owner) => {
+      const P = PLOT[s.fmt] || PLOT.A3L, W = P.pw, Hh = P.ph;
       const vp = (id, cx, cy, w, h, vcx, vcy, vh, flags) => {
-        g(0, 'VIEWPORT'); g(5, H()); g(330, owner); g(100, 'AcDbEntity'); g(67, 1); g(8, 'VIEWPORT'); g(100, 'AcDbViewport');
+        g(0, 'VIEWPORT'); g(5, H()); g(330, owner); g(100, 'AcDbEntity'); g(67, 1); g(8, id === 1 ? '0' : 'EL_VIEWPORT'); g(100, 'AcDbViewport');
         g(10, f(cx)); g(20, f(cy)); g(30, 0); g(40, f(w)); g(41, f(h)); g(68, id); g(69, id);
         g(12, f(vcx)); g(22, f(vcy)); g(13, 0); g(23, 0); g(14, 10); g(24, 10); g(15, 10); g(25, 10);
         g(16, 0); g(26, 0); g(36, 1); g(17, 0); g(27, 0); g(37, 0); g(42, 50); g(43, 0); g(44, 0); g(45, f(vh)); g(50, 0); g(51, 0);
@@ -523,7 +619,17 @@
         g(110, 0); g(120, 0); g(130, 0); g(111, 1); g(121, 0); g(131, 0); g(112, 0); g(122, 1); g(132, 0); g(79, 0); g(146, 0);
       };
       vp(1, W / 2, Hh / 2, W * 1.4, Hh * 1.4, W / 2, Hh / 2, Hh * 1.4, 819200);
-      vp(2, W / 2, Hh / 2, W, Hh, s.ox + s.w / 2, s.h / 2, Hh, 819200 + 16384);
+      const q = s.geo, r = !s.paper || !q ? [0, 0, W, Hh] : s.cover ? [25.2, 10.2, 288.5, 286.8] : [q.x0, q.ys + 0.4, q.x1, q.yt];
+      if (!s.cover || s.items.length) { const w = r[2] - r[0], h = r[3] - r[1], cx = (r[0] + r[2]) / 2, cy = (r[1] + r[3]) / 2; vp(2, cx, cy, w, h, s.ox + cx * s.ms, cy * s.ms, h * s.ms, 819200 + 16384); }
+      if (!s.paper) return;
+      const ih = H(), lay = s.cover ? '56_FORMATO' : 'FORMATO', at = s.paper.filter((i) => i.tag);
+      g(0, 'INSERT'); g(5, ih); g(330, owner); g(100, 'AcDbEntity'); g(67, 1); g(8, lay); g(100, 'AcDbBlockReference'); if (at.length) g(66, 1);
+      g(2, s.fblock.name); g(10, 0); g(20, 0); g(30, 0);
+      for (const a of at) {
+        ent('ATTRIB', ih, a.layer, true); textBody(a, a.p, 0);
+        g(100, 'AcDbAttribute'); g(2, a.tag); g(70, 0); g(73, 0); if (a.va) g(74, a.va);
+      }
+      if (at.length) { g(0, 'SEQEND'); g(5, H()); g(330, ih); g(100, 'AcDbEntity'); g(67, 1); g(8, lay); }
     };
     // ---- BLOCKS ----
     g(0, 'SECTION'); g(2, 'BLOCKS');
@@ -543,11 +649,27 @@
       }
       g(0, 'ENDBLK'); g(5, b.hh[1]); g(330, b.br); g(100, 'AcDbEntity'); g(8, '0'); g(100, 'AcDbBlockEnd');
     }
-    sheets.forEach((s, i) => block(i === 0 ? '*Paper_Space' : '*Paper_Space' + (i - 1), BRp[i], BLp[i], true, i === 0 ? null : () => viewports(s, BRp[i])));
+    for (const b of fmtBlocks.values()) {
+      g(0, 'BLOCK'); g(5, b.hh[0]); g(330, b.br); g(100, 'AcDbEntity'); g(8, '0'); g(100, 'AcDbBlockBegin'); g(2, b.name); g(70, 2);
+      g(10, 0); g(20, 0); g(30, 0); g(3, b.name); g(1, '');
+      writeItems(b.geo, b.br, 0);
+      for (const a of b.attdefs) {
+        ent('ATTDEF', b.br, a.layer); textBody(a, a.p, 0);
+        g(100, 'AcDbAttributeDefinition'); g(3, a.tag); g(2, a.tag); g(70, 0); g(73, 0); if (a.va) g(74, a.va);
+      }
+      g(0, 'ENDBLK'); g(5, b.hh[1]); g(330, b.br); g(100, 'AcDbEntity'); g(8, '0'); g(100, 'AcDbBlockEnd');
+    }
+    sheets.forEach((s, i) => block(i === 0 ? '*Paper_Space' : '*Paper_Space' + (i - 1), BRp[i], BLp[i], true, i === 0 ? null : () => layoutBody(s, BRp[i])));
     g(0, 'ENDSEC');
     // ---- ENTITIES: modelo (todas as folhas) + papel do primeiro layout ----
     g(0, 'SECTION'); g(2, 'ENTITIES');
     for (const s of sheets) {
+      if (s.geo && !s.cover) writeItems([{ t: 'text', s: 'FOLHA ' + (/^FL\./i.test(s.name || '') ? V.sheetTag(s) : s.name || ''), p: [s.geo.x0 * s.ms, (s.geo.yt + 5) * s.ms], h: 4, wf: 1, ha: 0, va: 0, layer: 'TEXTO' }], BRm, s.ox);
+      // limite da folha no modelo: logo por fora da área da viewport (0,35 mm), então não aparece nos layouts
+      if (s.geo && !s.cover && s.paper) {
+        const q = s.geo, e = 0.35, x0 = (q.x0 - e) * s.ms, x1 = (q.x1 + e) * s.ms, y0 = (q.ys + 0.4 - e) * s.ms, y1 = (q.yt + e) * s.ms;
+        writeItems([{ t: 'poly', pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], closed: true, layer: 'LIMITE_FOLHA' }], BRm, s.ox);
+      }
       writeItems(s.items, BRm, s.ox, s.inBlock);
       for (const cp of s.comps || []) {
         const ih = H(), b = cp.block;
@@ -563,7 +685,7 @@
         if (cp.attrs.length) { g(0, 'SEQEND'); g(5, H()); g(330, ih); g(100, 'AcDbEntity'); g(8, 'SIMBOLOGIA'); }
       }
     }
-    viewports(sheets[0], BRp[0]);
+    layoutBody(sheets[0], BRp[0]);
     g(0, 'ENDSEC');
 
     // ---- OBJECTS ----
@@ -608,16 +730,25 @@
   V.exportDxf = (app, all) => {
     const sheets = V.recordProject(app, all);
     const bytes = V.writeDxf(sheets, app.fileName || 'esquema');
-    return { bytes, count: sheets.length, images: sheets.reduce((n, s) => n + s.items.filter((i) => i.t === 'image').length, 0) };
+    return { bytes, count: sheets.length, images: sheets.reduce((n, s) => n + [...s.items, ...(s.paper || [])].filter((i) => i.t === 'image').length, 0) };
   };
 
   // ---------- PDF vetorial ----------
-  // espessura de plotagem de cada camada (cor da camada → Kubik.ctb)
-  const penOf = (layer) => V.CTB.pens[(V.DXF_LAYERS[layer] || [7])[0]] || 0.25;
-  const PDF_SUB = { '→': '->', '←': '<-', '↑': '^', '↓': 'v', '▽': 'v', '△': '^', 'Ω': 'Ohm', '≥': '>=', '≤': '<=', '√': 'R', '−': '-', '·': '·' };
-  const pdfText = (s) => [...String(s)].map((ch) => (inCp(ch) ? ch : PDF_SUB[ch] || '?')).join('');
+  const pdfText = (s) => [...String(s)].map((ch) => (inCp(ch) ? ch : dxfText(ch))).join('');
   const pdfStr = (s) => { let o = ''; for (const ch of s) o += ch === '(' || ch === ')' || ch === '\\' ? '\\' + ch : ch; return '(' + o + ')'; };
-  const measure = (s, bold) => { cssCtx.font = `${bold ? 'bold ' : ''}100px Arial, Helvetica, sans-serif`; return cssCtx.measureText(s).width / 100; };
+  const measure = (s) => { cssCtx.font = '100px Arial, Helvetica, sans-serif'; return cssCtx.measureText(s).width / 100; };
+  // texto em traços da fonte do desenho: lista de polilinhas em mm
+  V.textStrokes = (it) => {
+    const k = it.h / 21, wf = it.wf || 1, out = [];
+    let u = 0;
+    const gl = [];
+    for (const ch of String(it.s)) for (const c of V.romansGlyph(ch) ? [ch] : [...dxfText(ch)]) { const q = V.romansGlyph(c); if (!q) continue; gl.push([u, q]); u += q.w; }
+    const wd = u * k * wf, dx = it.ha === 1 ? -wd / 2 : it.ha === 2 ? -wd : 0, dy = it.va === 2 ? -it.h / 2 : it.va === 3 ? -it.h : 0;
+    const a = ((it.rot || 0) * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
+    const T = (x, y) => { const X = dx + x * k * wf, Y = dy + y * k; return [it.p[0] + X * ca - Y * sa, it.p[1] + X * sa + Y * ca]; };
+    for (const [x0, q] of gl) for (const st of q.st) out.push(st.map(([x, y]) => T(x0 + x, y)));
+    return { strokes: out, wd, o: T(0, 0), ca, sa };
+  };
   // arco em curvas de Bézier (graus, anti-horário, y para cima)
   const arcPath = (c, r, a0, a1, first) => {
     let s = a0 * Math.PI / 180, e = a1 * Math.PI / 180;
@@ -660,9 +791,10 @@
     const newObj = () => ++nObj;
     const objStart = (n) => { offs[n] = len; add(`${n} 0 obj\n`); };
     add('%PDF-1.4\n%âãÏÓ\n');
-    const catalog = newObj(), pagesObj = newObj(), fontN = newObj(), fontB = newObj();
+    const catalog = newObj(), pagesObj = newObj(), fontN = newObj();
+    const all = (s) => [...s.items, ...(s.paper || [])];
     const imgs = new Map(); // src → { n, w, h }
-    for (const s of sheets) for (const it of s.items) if (it.t === 'image' && it.src && !imgs.has(it.src)) imgs.set(it.src, null);
+    for (const s of sheets) for (const it of all(s)) if (it.t === 'image' && it.src && !imgs.has(it.src)) imgs.set(it.src, null);
     for (const src of imgs.keys()) { const j = await jpegOf(src); if (j) imgs.set(src, Object.assign(j, { n: newObj() })); else imgs.delete(src); }
     const pageObjs = [];
     const streams = [];
@@ -680,25 +812,25 @@
       c += `1 0 0 1 ${f((W - s.w) / 2)} ${f((Hh - s.h) / 2)} cm\n`;
       let curW = -1, curD = '';
       const setW = (w) => { if (Math.abs(w - curW) > 1e-4) { c += `${f(w)} w\n`; curW = w; } };
-      const setD = (lt) => { const d = lt === 'HIDDEN' ? '[1 0.8] 0 d' : lt === 'DASHED' ? '[2.2 1.2] 0 d' : '[] 0 d'; if (d !== curD) { c += d + '\n'; curD = d; } };
-      for (const it of s.items) {
+      const setD = (lt) => { const d = lt === 'HIDDEN' ? '[1.1 0.6] 0 d' : lt === 'DASHED' ? '[2.2 1.2] 0 d' : '[] 0 d'; if (d !== curD) { c += d + '\n'; curD = d; } };
+      for (const it of all(s)) {
         if (it.t === 'poly') {
-          setW(Math.max(penOf(it.layer), it.w || 0)); setD(it.lt);
+          setW(V.plotPen(it.w || 0)); setD(it.layer === 'CONTORNO' ? 'DASHED' : it.lt);
           c += it.pts.map((p, i) => `${f(p[0])} ${f(p[1])} ${i ? 'l' : 'm'}`).join('\n') + (it.closed ? '\nh' : '') + '\nS\n';
         } else if (it.t === 'circle' || it.t === 'arc') {
-          setW(penOf(it.layer)); setD(it.lt);
+          setW(V.PLOT_THIN); setD(it.lt);
           c += it.t === 'circle' ? arcPath(it.c, it.r, 0, 360, true) + 'h\nS\n' : arcPath(it.c, it.r, it.a0, it.a1, true) + 'S\n';
         } else if (it.t === 'dot') {
           c += arcPath(it.c, it.r, 0, 360, true) + 'h\nf\n';
         } else if (it.t === 'solid') {
           c += it.pts.map((p, i) => `${f(p[0])} ${f(p[1])} ${i ? 'l' : 'm'}`).join('\n') + '\nh\nf\n';
         } else if (it.t === 'text') {
-          const txt = pdfText(it.s), fs = it.h / 0.716, wd0 = measure(txt, it.bold) * fs;
-          const tz = it.wd && wd0 > it.wd * 1.01 ? Math.max(35, (100 * it.wd) / wd0) : 100, wd = (wd0 * tz) / 100;
-          const dx = it.ha === 1 ? -wd / 2 : it.ha === 2 ? -wd : 0, dy = it.va === 2 ? -it.h / 2 : it.va === 3 ? -it.h : it.va === 1 ? fs * 0.21 : 0;
-          const a = (it.rot || 0) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
-          const x = it.p[0] + dx * ca - dy * sa, y = it.p[1] + dx * sa + dy * ca;
-          c += `BT /${it.bold ? 'F2' : 'F1'} ${f(fs)} Tf ${f(tz)} Tz ${f(ca)} ${f(sa)} ${f(-sa)} ${f(ca)} ${f(x)} ${f(y)} Tm ${pdfStr(txt)} Tj ET\n`;
+          if (!it.s) continue;
+          const G = V.textStrokes(it), txt = pdfText(it.s), fs = it.h / 0.716, w0 = measure(txt) * fs;
+          setW(V.PLOT_THIN); setD(null);
+          if (G.strokes.length) c += G.strokes.map((st) => st.map((p, i) => `${f3(p[0])} ${f3(p[1])} ${i ? 'l' : 'm'}`).join(' ')).join('\n') + '\nS\n';
+          // texto invisível por cima: mantém a busca e a seleção no PDF
+          c += `BT 3 Tr /F1 ${f(fs)} Tf ${f(w0 ? (100 * G.wd) / w0 : 100)} Tz ${f(G.ca)} ${f(G.sa)} ${f(-G.sa)} ${f(G.ca)} ${f(G.o[0])} ${f(G.o[1])} Tm ${pdfStr(txt)} Tj ET\n`;
         } else if (it.t === 'image') {
           const im = imgs.get(it.src); if (!im) continue;
           const x0 = Math.min(it.a[0], it.b[0]), y0 = Math.min(it.a[1], it.b[1]), w = Math.abs(it.b[0] - it.a[0]), h = Math.abs(it.b[1] - it.a[1]);
@@ -706,11 +838,11 @@
         }
       }
       c += 'Q\n';
-      for (const it of s.items) {
-        if (it.t !== 'text' || (it.rot && Math.abs(it.rot) > 0.5)) continue;
+      for (const it of all(s)) {
+        if (it.t !== 'text' || !it.s || (it.rot && Math.abs(it.rot) > 0.5)) continue;
         const hit = tags.find(([re, i]) => i !== si && re.test(it.s));
         if (!hit) continue;
-        const fs = it.h / 0.716, wd = it.wd || measure(pdfText(it.s), it.bold) * fs;
+        const fs = it.h / 0.716, wd = it.wd || V.romansWidth(dxfText(it.s), it.h) * (it.wf || 1);
         const dx = it.ha === 1 ? -wd / 2 : it.ha === 2 ? -wd : 0, dy = it.va === 2 ? -it.h / 2 : it.va === 3 ? -it.h : it.va === 1 ? fs * 0.21 : 0;
         const x = it.p[0] + dx + (W - s.w) / 2, y = it.p[1] + dy + (Hh - s.h) / 2;
         links[si].push({ to: hit[1], r: [x - 0.5, y - fs * 0.3, x + wd + 0.5, y + fs * 0.85] });
@@ -723,7 +855,6 @@
     objStart(catalog); add(`<< /Type /Catalog /Pages ${pagesObj} 0 R${outl ? ` /Outlines ${outl} 0 R /PageMode /UseOutlines` : ''} >>\nendobj\n`);
     objStart(pagesObj); add(`<< /Type /Pages /Kids [${streams.map((p) => p.page + ' 0 R').join(' ')}] /Count ${streams.length} >>\nendobj\n`);
     objStart(fontN); add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n');
-    objStart(fontB); add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n');
     for (const im of imgs.values()) {
       objStart(im.n); add(`<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${im.data.length} >>\nstream\n`);
       add(im.data); add('\nendstream\nendobj\n');
@@ -737,7 +868,7 @@
         add(`<< /Type /Annot /Subtype /Link /Rect [${l.r.map((v) => f(v * mm)).join(' ')}] /Border [0 0 0] /H /I /Dest [${streams[l.to].page} 0 R /Fit] >>\nendobj\n`);
       }
       objStart(p.page);
-      add(`<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${f(p.W * mm)} ${f(p.H * mm)}] /Resources << /Font << /F1 ${fontN} 0 R /F2 ${fontB} 0 R >> ${xobj} >> /Contents ${p.cont} 0 R${p.links.length ? ` /Annots [${p.links.map((l) => l.n + ' 0 R').join(' ')}]` : ''} >>\nendobj\n`);
+      add(`<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${f(p.W * mm)} ${f(p.H * mm)}] /Resources << /Font << /F1 ${fontN} 0 R >> ${xobj} >> /Contents ${p.cont} 0 R${p.links.length ? ` /Annots [${p.links.map((l) => l.n + ' 0 R').join(' ')}]` : ''} >>\nendobj\n`);
       const raw = toBytes(p.content), z = await deflate(raw);
       objStart(p.cont);
       add(`<< /Length ${(z || raw).length}${z ? ' /Filter /FlateDecode' : ''} >>\nstream\n`); add(z || raw); add('\nendstream\nendobj\n');
@@ -766,13 +897,13 @@
     return { bytes: await V.writePdf(sheets, app.fileName || 'Voltix'), count: sheets.length };
   };
 
-  // ---------- impressão (imagem) com o estilo Kubik.ctb ----------
+  // ---------- impressão (imagem) em preto, com as mesmas espessuras do PDF ----------
   V.plotCtx = (real, k) => new Proxy(real, {
     get(t, p) { const v = t[p]; return typeof v === 'function' ? v.bind(t) : v; },
     set(t, p, v) {
       if (p === 'strokeStyle') t[p] = typeof v === 'string' && !whiteish(v) ? '#000000' : v;
       else if (p === 'fillStyle') { if (typeof v !== 'string' || whiteish(v)) t[p] = v; else { const c = parseColor(v); t[p] = lum(c) > 0.8 ? v : `rgba(0,0,0,${c[3]})`; } }
-      else if (p === 'lineWidth') { const pen = V.CTB.pens[V.ctbPen(v * k)]; t[p] = v > 0 ? pen / k : v; }
+      else if (p === 'lineWidth') t[p] = v > 0 ? V.plotPen(v * k) / k : v;
       else if (p === 'shadowBlur') t[p] = 0;
       else t[p] = v;
       return true;

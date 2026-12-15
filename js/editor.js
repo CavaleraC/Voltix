@@ -21,6 +21,8 @@
     const want = sheet.page.cols === undefined || sheet.page.cols === '' ? V.COLDEF[sheet.page.format] || 10 : +sheet.page.cols;
     if (!want) return null;
     const n = Math.max(1, Math.min(40, Math.round(want)));
+    // A3: a régua ocupa sempre a moldura do padrão (80 a 1580), dividida em n colunas iguais
+    if (sheet.page.format === 'A3L') return { n, cw: 1500 / n, x0: 80, x1: 1580, m: 0, pg };
     const m = 20, W = pg.w - 2 * m;
     const cw = Math.max(10, Math.floor(W / n / 10) * 10);
     const x0 = m + Math.round((W - n * cw) / 20) * 10;
@@ -89,30 +91,10 @@
   // ---------- Carimbo (padrão de projeto: faixa inferior na largura toda da folha) ----------
   // Dados do projeto (todas as folhas): project.stamp. Dados de cada folha: page.title (subtítulo 1), page.sub2,
   // page.notes, page.refs, page.scale (vazio = escala do projeto), page.fl (vazio = automática), page.flSkip.
-  V.STAMP_DEF = () => ({ model: 'ufs', title: '', client: '', rev: '0', scale: 'S/E', logo: '' });
+  // da capa: owner (empreendimento), place (local), crea, resp (responsável técnico), contract e revs (histórico)
+  V.STAMP_DEF = () => ({ model: 'ufs', title: '', client: '', rev: '0', scale: 'S/E', logo: '', owner: '', place: '', crea: '', resp: '', contract: '' });
   V.stampOf = (project) => Object.assign(V.STAMP_DEF(), (project && project.stamp) || {});
-  V.STAMP_H = 100; // ≈ 26 mm em qualquer formato (≈3,9 unidades por mm)
   V.stampModel = (project) => ((project && project.stamp && project.stamp.model) || 'ufs');
-  // células do carimbo: proporções do bloco FORMATO A3_CORPO (notas 37 % · logo 24,5 % · título 19,4 % · nº/escala · rev./fl.)
-  // G = régua de colunas da folha (se houver): moldura e carimbo acompanham a largura da régua
-  V.stampLayout = (pg, G) => {
-    const m = 20, x0 = G ? G.x0 : m, x1 = G ? G.x1 : pg.w - m, y1 = pg.h - m, y0 = y1 - V.STAMP_H, W = x1 - x0;
-    const xa = Math.round(x0 + W * 0.371), xb = Math.round(xa + W * 0.245), xc = Math.round(xb + W * 0.194), xd = Math.round(xc + (x1 - xc) * 0.755);
-    const ym = y0 + 51;
-    return {
-      x0, y0, x1, y1, xa, xb, xc, xd, ym,
-      cells: {
-        notes: [x0, y0, xa, y0 + 64], refs: [x0, y0 + 64, xa, y1], logo: [xa, y0, xb, y1], title: [xb, y0, xc, y1],
-        client: [xc, y0, xd, ym], rev: [xd, y0, x1, ym], scale: [xc, ym, xd, y1], fl: [xd, ym, x1, y1],
-      },
-    };
-  };
-  V.stampHit = (pg, project, wx, wy, G) => {
-    if (!pg || V.stampModel(project) !== 'ufs') return null;
-    const L = V.stampLayout(pg, G);
-    for (const [k, r] of Object.entries(L.cells)) if (wx >= r[0] && wx <= r[2] && wy >= r[1] && wy <= r[3]) return k;
-    return null;
-  };
   // número da folha: elétricas e depois programas de CLP, na ordem das abas, pulando as marcadas "não numerar"
   V.sheetNo = (project, doc) => {
     if (!project || !doc) return '';
@@ -124,31 +106,6 @@
     const pad = (n) => String(n).padStart(2, '0');
     return `${pad(i + 1)}/${pad(list.length)}`;
   };
-  // quebra de texto em linhas que cabem na largura (respeita as quebras digitadas)
-  V.wrapText = (ctx, text, w) => {
-    const out = [];
-    for (const para of String(text || '').split(/\r?\n/)) {
-      let line = '';
-      for (const word of para.split(/\s+/)) {
-        if (!word) continue;
-        const t = line ? line + ' ' + word : word;
-        if (line && ctx.measureText(t).width > w) { out.push(line); line = word; } else line = t;
-      }
-      out.push(line);
-    }
-    while (out.length && out[out.length - 1] === '') out.pop();
-    return out;
-  };
-  // notas / documentos de referência: linhas que cabem e se sobra texto
-  V.STAMP_TXT = { notes: { size: 6.5, lh: 8, top: 18, h: 64 }, refs: { size: 6.5, lh: 8, top: 16, h: V.STAMP_H - 64 } };
-  V.stampFit = (pg, key, text, G) => {
-    const ctx = (V._mctx = V._mctx || document.createElement('canvas').getContext('2d'));
-    const L = V.stampLayout(pg, G), r = L.cells[key], T = V.STAMP_TXT[key];
-    ctx.font = `${T.size}px ${FONT}`;
-    const lines = V.wrapText(ctx, text, r[2] - r[0] - 12);
-    const max = Math.max(1, Math.floor((T.h - T.top + 2) / T.lh));
-    return { lines, max, over: lines.length > max };
-  };
   // logos: imagens em cache (o laço de desenho redesenha quando terminam de carregar)
   const logoCache = new Map();
   V.logoImg = (src) => {
@@ -158,6 +115,38 @@
     return im.complete && im.naturalWidth ? im : null;
   };
 
+  // ---------- textos do desenho: fonte de traço (ROMANS) ----------
+  // Nomes, bornes e textos livres saem com fator de largura 1, como no padrão; os textos de dentro dos símbolos
+  // (caixas de relés, cartões, blocos) são estreitados só o necessário para ocupar a largura prevista no símbolo.
+  const uiW = new Map();
+  const uiWidth = (s, bold) => {
+    const k = (bold ? 'b' : 'n') + s;
+    let w = uiW.get(k);
+    if (w === undefined) {
+      const c = (V._mctx = V._mctx || document.createElement('canvas').getContext('2d'));
+      c.font = `${bold ? '600 ' : ''}100px ${FONT}`; w = c.measureText(s).width / 100;
+      if (uiW.size > 5000) uiW.clear();
+      uiW.set(k, w);
+    }
+    return w;
+  };
+  V.textWf = (s, o, d) => {
+    if (o.wf) return o.wf;
+    if (!d.fbd && ((o.bold && !o.fit) || s.length <= 3 || d.type === 'text')) return 1;
+    const r = V.romansWidth(s, 0.7);
+    return r > 0 ? Math.max(0.6, Math.min(1, (uiWidth(s, o.bold) * 1.04) / r)) : 1;
+  };
+  // base: 'base' (linha de base), 'middle', 'top' ou 'bottom'
+  V.fillCad = (ctx, s, x, y, px, wf, base) => {
+    const cap = px * 0.7;
+    ctx.font = `${px}px ${V.CADFONT}`;
+    if (ctx.vxDirect) { ctx.vxWf = wf; ctx.textBaseline = base === 'base' ? 'alphabetic' : base; ctx.fillText(s, x, y); ctx.vxWf = 1; return; }
+    ctx.textBaseline = 'alphabetic';
+    const yy = y + (base === 'middle' ? cap / 2 : base === 'top' ? cap : 0);
+    if (Math.abs(wf - 1) < 0.005) { ctx.fillText(s, x, yy); return; }
+    ctx.save(); ctx.translate(x, yy); ctx.scale(wf, 1); ctx.fillText(s, 0, 0); ctx.restore();
+  };
+
   // ---------- Desenho de um componente (compartilhado: tela, miniaturas, exportação) ----------
   V.drawComp = function (ctx, c, scale, opt = {}) {
     const d = V.defs[c.type];
@@ -165,6 +154,11 @@
     const S = opt.S || null;
     const en = S && S.en[c.id];
     const base = opt.color || '#1b1f24';
+    // camada fixa do símbolo (terra, contorno de dispositivo, lista) e coluna dos polos de neutro
+    const fixed = c.type === 'earth' || c.type === 'src_pe' ? 'EL5' : c.type === 'src_n' ? 'EL4' : c.type === 'devbox' ? 'CONTORNO' : c.type === 'bom' ? 'IMPRESSO' : null;
+    const nx = !fixed && opt.nx && opt.nx.length ? opt.nx : null;
+    const lay = (...xs) => { if (fixed) ctx.vxLayer = fixed; else if (nx) { const q = nx.find((n) => xs.every((x) => x >= n.x - 12.5 && x <= n.x + 9.5)); ctx.vxLayer = q ? q.layer : null; } };
+    const unlay = () => { if (fixed || nx) ctx.vxLayer = null; };
     ctx.save();
     ctx.translate(c.x, c.y);
     ctx.rotate(((c.rot || 0) * Math.PI) / 2);
@@ -176,11 +170,11 @@
     ctx.lineJoin = 'round';
     const g = {
       c, S, ctx, scale, on: en && (en.on || en.fault) ? en : null,
-      line(x1, y1, x2, y2) { ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); },
-      lines(pts, close) { ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); if (close) ctx.closePath(); ctx.stroke(); },
-      rect(x, y, w, h, fill) { if (fill) { const f = ctx.fillStyle; ctx.fillStyle = fill; ctx.fillRect(x, y, w, h); ctx.fillStyle = f; } ctx.strokeRect(x, y, w, h); },
-      circle(x, y, r, fill) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); if (fill) { const f = ctx.fillStyle; ctx.fillStyle = fill; ctx.fill(); ctx.fillStyle = f; } ctx.stroke(); },
-      arc(x, y, r, a0, a1) { ctx.beginPath(); ctx.arc(x, y, r, a0, a1); ctx.stroke(); },
+      line(x1, y1, x2, y2) { lay(x1, x2); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); unlay(); },
+      lines(pts, close) { lay(...pts.map((p) => p[0])); ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); if (close) ctx.closePath(); ctx.stroke(); unlay(); },
+      rect(x, y, w, h, fill) { lay(x, x + w); if (fill) { const f = ctx.fillStyle; ctx.fillStyle = fill; ctx.fillRect(x, y, w, h); ctx.fillStyle = f; } ctx.strokeRect(x, y, w, h); unlay(); },
+      circle(x, y, r, fill) { lay(x - r, x + r); ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); if (fill) { const f = ctx.fillStyle; ctx.fillStyle = fill; ctx.fill(); ctx.fillStyle = f; } ctx.stroke(); unlay(); },
+      arc(x, y, r, a0, a1) { lay(x - r, x + r); ctx.beginPath(); ctx.arc(x, y, r, a0, a1); ctx.stroke(); unlay(); },
       dash(on) { ctx.setLineDash(on ? [3, 2.5] : []); },
       color(col) { ctx.strokeStyle = col || base; },
       width(w) { ctx.lineWidth = w || opt.lw || 1.5; },
@@ -200,11 +194,18 @@
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.shadowBlur = 0;
         ctx.globalAlpha = 1;
-        ctx.font = `${o.bold ? '600 ' : ''}${(o.size || 9) * scale}px ${FONT}`;
         ctx.fillStyle = opt.color && !o.color ? opt.color : o.color || '#1b1f24';
         ctx.textAlign = align;
-        ctx.textBaseline = o.plain ? 'alphabetic' : baseL;
-        ctx.fillText(String(str), p.x, p.y);
+        const size = o.size || 9;
+        if (d.hmi) { // telas da IHM: fonte da interface
+          ctx.font = `${o.bold ? '600 ' : ''}${size * scale}px ${FONT}`;
+          ctx.textBaseline = o.plain ? 'alphabetic' : baseL;
+          ctx.fillText(String(str), p.x, p.y);
+        } else {
+          ctx.vxText = o.role || (o.bold ? 'main' : 'aux');
+          V.fillCad(ctx, String(str), p.x, p.y, size * scale, V.textWf(String(str), o, d), o.plain ? 'base' : baseL);
+          ctx.vxText = null;
+        }
         ctx.restore();
       },
     };
@@ -392,7 +393,7 @@
       let b = null;
       const add = (x0, y0, x1, y1) => { b = b ? [Math.min(b[0], x0), Math.min(b[1], y0), Math.max(b[2], x1), Math.max(b[3], y1)] : [x0, y0, x1, y1]; };
       const pg = V.PAGES[this.doc.page.format];
-      if (pg) add(0, 0, pg.w, pg.h);
+      if (pg) add(...V.pageRect(pg));
       for (const c of this.doc.comps) add(...V.boxOf(c));
       for (const w of this.doc.wires) for (const p of w.pts) add(p[0], p[1], p[0], p[1]);
       for (const s of this.doc.shapes) add(Math.min(s.x1, s.x2), Math.min(s.y1, s.y2), Math.max(s.x1, s.x2), Math.max(s.y1, s.y2));
@@ -461,7 +462,8 @@
     hitHeader(wx, wy) {
       if (!this.columns || this.mode !== 'edit') return 0;
       const G = V.colGrid(this.doc);
-      if (!G || wy < V.HDR.top || wy > V.HDR.grp || wx < G.x0 || wx > G.x1) return 0;
+      const H = G && V.hdrOf(G.pg);
+      if (!G || wy < H.top || wy > H.grp || wx < G.x0 || wx > G.x1) return 0;
       return V.colAt(G, wx);
     }
     groupsOverlap(a, b, skip) { return (this.doc.groups || []).some((g) => g !== skip && !(b < g.c0 || a > g.c1)); }
@@ -941,33 +943,38 @@
       if (hg) { this.selGroup = hg.id; this.sel.clear(); this.app.onSelection(true); return; }
       const c = this.hitComp(p.wx, p.wy);
       if (c) { this.sel = new Set([c.id]); this.app.onSelection(true); return; }
-      const sk = V.stampHit(V.PAGES[this.doc.page.format], this.app.project, p.wx, p.wy, this.columns ? V.colGrid(this.doc) : null);
+      const sk = V.stampHit(V.PAGES[this.doc.page.format], this.app.project, p.wx, p.wy, this.columns ? V.colGrid(this.doc) : null, this.doc);
       if (sk) this.app.pageDialog(sk);
     }
 
     // ---------- renderização ----------
     render(target) {
-      const ctx = target ? target.ctx : this.ctx;
+      let ctx = target ? target.ctx : this.ctx;
       const z = target ? target.z : this.view.z;
       const dpr = target ? 1 : this.dpr;
       const vx = target ? target.x : this.view.x, vy = target ? target.y : this.view.y;
       const W = target ? target.w : this.W, H = target ? target.h : this.H;
       const S = !target && this.mode === 'sim' ? this.sim.S : null;
       const scale = z * dpr;
+      // cores do desenho (camadas do DXF sobre fundo escuro): só na tela e fora da simulação
+      const cad = !target && !S && !!V.cadColors && !(this.doc.kind === 'hmi') ? { phase: 'wire' } : null;
+      const LI = V.layerInfo && (cad || ctx.vxRec) ? V.layerInfo(this) : null;
+      const paper = cad ? '#212830' : '#ffffff';
+      const ph = (p, o) => { if (cad) { cad.phase = p; ctx.vxLayer = null; } else if (ctx.vxRec) ctx.vxLayer = null; if (o !== undefined) ctx.vxLayer = o; };
 
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.fillStyle = target ? '#ffffff' : '#e9ecef';
+      ctx.fillStyle = target ? '#ffffff' : cad ? '#161b21' : '#e9ecef';
       ctx.fillRect(0, 0, W * dpr, H * dpr);
       ctx.setTransform(scale, 0, 0, scale, -vx * scale, -vy * scale);
 
       const pg = V.PAGES[this.doc.page.format];
       if (!target) {
         // folha
-        if (pg) { ctx.fillStyle = '#ffffff'; ctx.shadowColor = 'rgba(0,0,0,.15)'; ctx.shadowBlur = 12 * dpr; ctx.fillRect(0, 0, pg.w, pg.h); ctx.shadowBlur = 0; }
-        else { ctx.fillStyle = '#ffffff'; ctx.fillRect(vx, vy, W / z, H / z); }
-        if (this.showGrid && z > 0.35) this.drawGrid(ctx, z, vx, vy, W, H, pg);
+        if (pg) { ctx.fillStyle = paper; ctx.shadowColor = 'rgba(0,0,0,.15)'; ctx.shadowBlur = 12 * dpr; ctx.fillRect(pg.x || 0, pg.y || 0, pg.w, pg.h); ctx.shadowBlur = 0; }
+        else { ctx.fillStyle = paper; ctx.fillRect(vx, vy, W / z, H / z); }
+        if (this.showGrid && z > 0.35) this.drawGrid(ctx, z, vx, vy, W, H, pg, cad);
       }
-      if (pg) this.drawPage(ctx, pg, scale);
+      if (pg) this.drawPage(ctx, pg, scale, cad);
       // guias das colunas (só na tela, em edição)
       const CG = !target && pg && this.columns && this.showColGuides !== false && this.mode === 'edit' ? V.colGrid(this.doc) : null;
       if (CG) {
@@ -978,18 +985,21 @@
           const x = V.colX(CG, k), strong = edges.has(k);
           ctx.strokeStyle = strong ? 'rgba(37,99,235,.35)' : 'rgba(100,116,139,.18)';
           ctx.setLineDash(strong ? [6 / z, 4 / z] : [2 / z, 6 / z]);
-          ctx.beginPath(); ctx.moveTo(x, V.HDR.grp); ctx.lineTo(x, pg.h - CG.m - (V.stampModel(this.app && this.app.project) === 'ufs' ? V.STAMP_H : 0)); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(x, V.hdrOf(pg).grp); ctx.lineTo(x, V.drawBottom(pg, this.app && this.app.project, CG)); ctx.stroke();
         }
         ctx.restore();
       }
 
       // fundo importado de DXF (só na tela; não vai para impressão/exportação)
       if (!target && this.doc.underlay && V.drawUnderlay) V.drawUnderlay(ctx, this.doc.underlay, z);
+      if (cad) ctx = V.cadCtx(ctx, cad, paper);
       // formas
+      ph('shape');
       for (const s of this.doc.shapes) this.drawShape(ctx, s, this.sel.has(s.id));
       if (this.drag && this.drag.type === 'shape') this.drawShape(ctx, this.drag.shape, true);
 
       // fios
+      ph('wire');
       ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       for (const w of this.doc.wires) {
         let col = '#1d4ed8', lw = 1.5;
@@ -1001,7 +1011,8 @@
           lw = p.length ? 2.6 : 1.5;
         }
         if (w.trip) { col = S && S.tripOn && S.tripOn.has(w.id) ? '#dc2626' : S ? '#a3acb9' : '#b91c1c'; lw = 1.5; }
-        if (this.sel.has(w.id)) { ctx.strokeStyle = 'rgba(245,158,11,.45)'; ctx.lineWidth = lw + 5; this.poly(ctx, w.pts); }
+        if (this.sel.has(w.id)) { ctx.vxRaw = true; ctx.strokeStyle = 'rgba(245,158,11,.45)'; ctx.lineWidth = lw + 5; this.poly(ctx, w.pts); ctx.vxRaw = false; }
+        ph('wire', LI ? LI.wire(w) : null);
         ctx.strokeStyle = col; ctx.lineWidth = lw;
         if (w.trip) ctx.setLineDash([8, 5]);
         this.poly(ctx, w.pts);
@@ -1011,17 +1022,19 @@
       // cruzamentos sem conexão: "ponte" no condutor horizontal
       for (const h of this.topo.hops || []) {
         const [col, lw] = this._wcol.get(h.w) || ['#1d4ed8', 1.5];
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(h.x - 4.5, h.y - lw / 2 - 0.6, 9, lw + 1.2);
+        ctx.vxBg = true; ctx.fillStyle = paper;
+        ctx.fillRect(h.x - 4, h.y - lw / 2 - 0.6, 8, lw + 1.2); ctx.vxBg = false;
         const [vc, vl] = this._wcol.get(h.v) || ['#1d4ed8', 1.5];
+        ph('wire', LI ? LI.byId(h.v) : null);
         ctx.strokeStyle = vc; ctx.lineWidth = vl;
         ctx.beginPath(); ctx.moveTo(h.x, h.y - 3); ctx.lineTo(h.x, h.y + 3); ctx.stroke();
+        ph('wire', LI ? LI.byId(h.w) : null);
         ctx.strokeStyle = col; ctx.lineWidth = lw;
         ctx.beginPath(); ctx.arc(h.x, h.y, 4, Math.PI, 2 * Math.PI); ctx.stroke();
       }
       // junções
       ctx.fillStyle = S ? '#111' : '#1d4ed8';
-      for (const k of this.topo.dots) { const [x, y] = k.split(',').map(Number); ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill(); }
+      for (const k of this.topo.dots) { const [x, y] = k.split(',').map(Number); ph('wire', LI ? LI.dot(k) : null); ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill(); }
 
       // componentes
       for (const c of this.doc.comps) {
@@ -1029,10 +1042,13 @@
         if (sel) {
           const b = V.boxOf(c);
           ctx.fillStyle = 'rgba(245,158,11,.12)'; ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 1 / z;
-          ctx.setLineDash([4 / z, 3 / z]); ctx.fillRect(b[0] - 3, b[1] - 3, b[2] - b[0] + 6, b[3] - b[1] + 6); ctx.strokeRect(b[0] - 3, b[1] - 3, b[2] - b[0] + 6, b[3] - b[1] + 6); ctx.setLineDash([]);
+          ctx.vxRaw = true; ctx.setLineDash([4 / z, 3 / z]); ctx.fillRect(b[0] - 3, b[1] - 3, b[2] - b[0] + 6, b[3] - b[1] + 6); ctx.strokeRect(b[0] - 3, b[1] - 3, b[2] - b[0] + 6, b[3] - b[1] + 6); ctx.setLineDash([]); ctx.vxRaw = false;
         }
-        V.drawComp(ctx, c, scale, { S });
+        ph('comp');
+        V.drawComp(ctx, c, scale, { S, nx: LI ? LI.nx(c) : null });
       }
+      ph('wire');
+      if (cad) ctx = this.ctx;
       // terminais livres
       if (!target && this.mode === 'edit' && !this.doc.legend) {
         ctx.lineWidth = 1 / z;
@@ -1134,12 +1150,12 @@
 
     poly(ctx, pts) { ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.stroke(); }
 
-    drawGrid(ctx, z, vx, vy, W, H, pg) {
+    drawGrid(ctx, z, vx, vy, W, H, pg, cad) {
       const step = z < 0.7 ? 50 : 10;
       let x0 = Math.floor(vx / step) * step, y0 = Math.floor(vy / step) * step;
       let x1 = vx + W / z, y1 = vy + H / z;
-      if (pg) { x0 = Math.max(x0, 0); y0 = Math.max(y0, 0); x1 = Math.min(x1, pg.w); y1 = Math.min(y1, pg.h); }
-      ctx.fillStyle = '#c9ced6';
+      if (pg) { const R = V.pageRect(pg); x0 = Math.max(x0, Math.ceil(R[0] / step) * step); y0 = Math.max(y0, Math.ceil(R[1] / step) * step); x1 = Math.min(x1, R[2]); y1 = Math.min(y1, R[3]); }
+      ctx.fillStyle = cad ? '#3a444f' : '#c9ced6';
       const r = 0.9 / z;
       for (let x = x0; x <= x1; x += step) for (let y = y0; y <= y1; y += step) {
         const major = x % 50 === 0 && y % 50 === 0;
@@ -1147,35 +1163,41 @@
       }
     }
 
-    drawPage(ctx, pg, scale) {
+    drawPage(ctx, pg, scale, cad) {
+      const project = this.app && this.app.project;
+      const F = V.formatItems(project, this.doc, this.columns);
+      const ufs = !!F.paper;
+      if (F.G) this.headerMarks(ctx, F.G);
+      const o = { cad: !!cad, hints: !this.exportMode, plot: this.exportMode };
+      if (ctx.vxRec) { ctx.formatItems(F); } else { V.drawItems(ctx, F.model, F.g, o); if (ufs) V.drawItems(ctx, F.paper, F.g, o); }
+      if (ufs) return;
+      // carimbo simples (Voltix)
       const m = 20, p = this.doc.page;
       const grid = this.columns ? V.colGrid(this.doc) : null;
       // moldura: com régua de colunas, acompanha a largura da régua (o carimbo também)
-      const fx0 = grid ? grid.x0 : m, fx1 = grid ? grid.x1 : pg.w - m;
-      ctx.strokeStyle = '#334155'; ctx.lineWidth = 1.2; ctx.strokeRect(fx0, m, fx1 - fx0, pg.h - 2 * m);
-      ctx.lineWidth = 0.6; ctx.strokeRect(fx0 - 10, m - 10, fx1 - fx0 + 20, pg.h - 2 * m + 20);
+      const fx0 = grid ? grid.x0 : pg.stamp ? 80 : m, fx1 = grid ? grid.x1 : pg.stamp ? 1580 : pg.w - m;
+      const yT = grid ? V.hdrOf(pg).top : m, yB = pg.stamp ? V.pageGeom(pg, grid).wy(10) : pg.h - m;
+      ctx.strokeStyle = cad ? '#ffffff' : '#334155'; ctx.lineWidth = 1.2; ctx.strokeRect(fx0, yT, fx1 - fx0, yB - yT);
+      ctx.lineWidth = 0.6; ctx.strokeRect(fx0 - 10, yT - 10, fx1 - fx0 + 20, yB - yT + 20);
       const txt = (s, x, y, size, opt = {}) => {
-        // opt.field: campo preenchido do carimbo/régua (no DXF vai para a camada CARIMBO, verde como no padrão do projeto)
-        ctx.save(); ctx.fillStyle = opt.color || '#334155'; ctx.font = `${opt.bold ? '600 ' : ''}${size}px ${FONT}`; ctx.textAlign = opt.align || 'center'; ctx.textBaseline = 'middle';
+        // opt.field: campo preenchido do carimbo/régua (no DXF vai para a camada TEXTO_REF, verde como no padrão do projeto)
+        ctx.save(); ctx.fillStyle = cad ? (opt.field ? '#00ff00' : '#ffff00') : opt.color || '#334155'; ctx.font = `${opt.bold ? '600 ' : ''}${size}px ${V.CADFONT}`; ctx.textAlign = opt.align || 'center'; ctx.textBaseline = 'middle';
         ctx.dxfField = !!opt.field; ctx.fillText(s, x, y); ctx.dxfField = false; ctx.restore();
       };
-      if (grid) this.drawHeader(ctx, grid, txt);
-      const cw = (pg.w - 2 * m) / pg.cols, rh = (pg.h - 2 * m) / pg.rows;
+      const cw = (fx1 - fx0) / pg.cols, rh = (yB - yT) / pg.rows;
       if (!grid) for (let i = 0; i < pg.cols; i++) {
-        const x = m + i * cw;
-        if (i) { ctx.beginPath(); ctx.moveTo(x, m - 10); ctx.lineTo(x, m); ctx.moveTo(x, pg.h - m); ctx.lineTo(x, pg.h - m + 10); ctx.stroke(); }
-        txt(String(i + 1), x + cw / 2, m - 5, 7); txt(String(i + 1), x + cw / 2, pg.h - m + 5, 7);
+        const x = fx0 + i * cw;
+        if (i) { ctx.beginPath(); ctx.moveTo(x, yT - 10); ctx.lineTo(x, yT); ctx.moveTo(x, yB); ctx.lineTo(x, yB + 10); ctx.stroke(); }
+        txt(String(i + 1), x + cw / 2, yT - 5, 7); txt(String(i + 1), x + cw / 2, yB + 5, 7);
       }
       if (!grid) for (let j = 0; j < pg.rows; j++) {
-        const y = m + j * rh, L = String.fromCharCode(65 + j);
-        if (j) { ctx.beginPath(); ctx.moveTo(m - 10, y); ctx.lineTo(m, y); ctx.moveTo(pg.w - m, y); ctx.lineTo(pg.w - m + 10, y); ctx.stroke(); }
-        txt(L, m - 5, y + rh / 2, 7); txt(L, pg.w - m + 5, y + rh / 2, 7);
+        const y = yT + j * rh, L = String.fromCharCode(65 + j);
+        if (j) { ctx.beginPath(); ctx.moveTo(fx0 - 10, y); ctx.lineTo(fx0, y); ctx.moveTo(fx1, y); ctx.lineTo(fx1 + 10, y); ctx.stroke(); }
+        txt(L, fx0 - 5, y + rh / 2, 7); txt(L, fx1 + 5, y + rh / 2, 7);
       }
       // carimbo
-      const project = this.app && this.app.project;
-      if (V.stampModel(project) === 'ufs') { this.drawStampUfs(ctx, pg, project, txt, grid); return; }
-      const bw = 420, bh = 80, bx = fx1 - bw, by = pg.h - m - bh;
-      ctx.fillStyle = '#ffffff'; ctx.fillRect(bx, by, bw, bh);
+      const bw = 420, bh = 80, bx = fx1 - bw, by = yB - bh;
+      if (!cad) { ctx.fillStyle = '#ffffff'; ctx.fillRect(bx, by, bw, bh); }
       ctx.lineWidth = 1; ctx.strokeRect(bx, by, bw, bh);
       ctx.lineWidth = 0.6;
       ctx.beginPath();
@@ -1200,102 +1222,12 @@
       txt(p.sheet || '', bx + 346, by + 64, 9, { align: 'left', color: '#0f172a', field: true });
     }
 
-    // Carimbo no padrão do projeto (FORMATO A3_CORPO): notas + documentos de referência | logo | título e subtítulos | nº cliente, rev., escala, folha
-    drawStampUfs(ctx, pg, project, txt, grid) {
-      const st = V.stampOf(project), p = this.doc.page, L = V.stampLayout(pg, grid), C = L.cells;
-      const ink = '#0f172a', lab = '#475569';
-      ctx.save();
-      ctx.fillStyle = '#ffffff'; ctx.fillRect(L.x0, L.y0, L.x1 - L.x0, L.y1 - L.y0);
-      ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 2.2; ctx.beginPath(); ctx.moveTo(L.x0, L.y0); ctx.lineTo(L.x1, L.y0); ctx.stroke();
-      ctx.lineWidth = 1; ctx.beginPath();
-      for (const x of [L.xa, L.xb, L.xc, L.xd]) { ctx.moveTo(x, L.y0); ctx.lineTo(x, L.y1); }
-      ctx.moveTo(L.xc, L.ym); ctx.lineTo(L.x1, L.ym);
-      ctx.stroke();
-      // texto que encolhe para caber na largura da célula
-      const fit = (s, x, y, w, size, opt = {}) => {
-        s = String(s || '');
-        ctx.font = `${opt.bold ? '600 ' : ''}${size}px ${FONT}`;
-        const tw = ctx.measureText(s).width;
-        txt(s, x, y, tw > w ? Math.max(5, size * w / tw) : size, opt);
-      };
-      // notas e documentos de referência
-      for (const key of ['notes', 'refs']) {
-        const r = C[key], T = V.STAMP_TXT[key];
-        txt(key === 'notes' ? 'NOTAS:' : 'DOCUMENTOS DE REFERÊNCIA:', r[0] + 6, r[1] + 8, 6.5, { align: 'left', bold: true, color: ink });
-        const F = V.stampFit(pg, key, key === 'notes' ? p.notes : p.refs, grid);
-        F.lines.slice(0, F.max).forEach((ln, i) => txt(ln + (F.over && i === F.max - 1 ? ' …' : ''), r[0] + 6, r[1] + T.top + T.lh * i, T.size, { align: 'left', color: ink }));
-      }
-      // logo (ou espaço reservado)
-      const r = C.logo, pad = 8, bw = r[2] - r[0] - 2 * pad, bh = r[3] - r[1] - 2 * pad, im = V.logoImg(st.logo);
-      if (im) {
-        const k = Math.min(bw / im.naturalWidth, bh / im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k;
-        ctx.drawImage(im, (r[0] + r[2] - w) / 2, (r[1] + r[3] - h) / 2, w, h);
-      } else if (!st.logo) {
-        ctx.save(); ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 0.8; ctx.setLineDash([5, 4]);
-        const w = Math.min(bw, 220), h = bh - 10; ctx.strokeRect((r[0] + r[2] - w) / 2, (r[1] + r[3] - h) / 2, w, h); ctx.restore();
-        txt('LOGO', (r[0] + r[2]) / 2, (r[1] + r[3]) / 2 - 5, 12, { bold: true, color: '#94a3b8' });
-        if (!this.exportMode) txt('Folha e carimbo → Enviar logo', (r[0] + r[2]) / 2, (r[1] + r[3]) / 2 + 11, 6.5, { color: '#94a3b8' });
-      }
-      // título e subtítulos
-      const t = C.title, tx = t[0] + 7, tw = t[2] - t[0] - 12;
-      fit(st.title, tx, t[1] + 22, tw, 13, { align: 'left', bold: true, color: ink, field: true });
-      fit(p.title, tx, t[1] + 50, tw, 11.5, { align: 'left', color: ink, field: true });
-      fit(p.sub2, tx, t[1] + 77, tw, 11.5, { align: 'left', color: ink, field: true });
-      // nº cliente / rev. / escala / folha
-      const cell = (c, label, value, size) => {
-        txt(label, c[0] + 5, c[1] + 8, 6, { align: 'left', color: lab });
-        fit(value, (c[0] + c[2]) / 2, (c[1] + c[3]) / 2 + 5, c[2] - c[0] - 8, size, { bold: true, color: ink, field: true });
-      };
-      cell(C.client, 'Nº Cliente / No. Client', st.client, 12);
-      cell(C.rev, 'Rev.', st.rev, 12);
-      cell(C.scale, 'Escala / Scale', p.scale || st.scale, 12);
-      cell(C.fl, 'Fl.:', V.sheetNo(project, this.doc), 11);
-      // tabela de revisões (acima do carimbo, à direita): a mais recente embaixo
-      const revs = (st.revs || []).filter((r) => r && (r.rev || r.desc));
-      if (revs.length) {
-        const rh = 12, xr1 = L.x1, xr0 = Math.max(L.x0, L.xc - 120), cols = [xr0, xr0 + 34, xr0 + 92, xr1 - 60, xr1];
-        const n = Math.min(revs.length, 6), y1 = L.y0, y0 = y1 - rh * (n + 1);
-        ctx.fillStyle = '#ffffff'; ctx.fillRect(xr0, y0, xr1 - xr0, y1 - y0);
-        ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 0.8; ctx.beginPath();
-        for (let k = 0; k <= n + 1; k++) { ctx.moveTo(xr0, y0 + k * rh); ctx.lineTo(xr1, y0 + k * rh); }
-        for (const x of cols) { ctx.moveTo(x, y0); ctx.lineTo(x, y1); }
-        ctx.stroke();
-        const head = ['Rev.', 'Data', 'Descrição da revisão', 'Por'];
-        head.forEach((h, k) => txt(h, cols[k] + 4, y0 + rh - 3.5, 6.5, { align: 'left', bold: true, color: lab }));
-        revs.slice(-n).forEach((r, i) => {
-          const y = y0 + rh * (i + 2) - 3.5;
-          [r.rev, r.date, r.desc, r.by].forEach((v, k) => fit(v, cols[k] + 4, y, cols[k + 1] - cols[k] - 7, 7, { align: 'left', color: ink }));
-        });
-      }
-      ctx.restore();
-    }
-
-    // Cabeçalho da folha: régua de colunas numeradas + faixa de grupos (dois títulos), como no padrão do projeto
-    drawHeader(ctx, G, txt) {
-      const H = V.HDR, groups = this.doc.groups || [], X = (k) => V.colX(G, k);
-      ctx.save();
-      ctx.fillStyle = '#ffffff'; ctx.fillRect(G.x0, H.top, G.x1 - G.x0, H.grp - H.top);
-      const dr = this.drag && this.drag.type === 'grp' ? this.drag : null;
+    // realce da coluna arrastada e do grupo selecionado na régua
+    headerMarks(ctx, G) {
+      if (ctx.vxRec) return;
+      const H = V.hdrOf(G.pg), X = (k) => V.colX(G, k), dr = this.drag && this.drag.type === 'grp' ? this.drag : null;
       if (dr) { const a = Math.min(dr.c0, dr.c1), b = Math.max(dr.c0, dr.c1); ctx.fillStyle = 'rgba(37,99,235,.15)'; ctx.fillRect(X(a), H.top, X(b + 1) - X(a), H.grp - H.top); }
-      for (const g of groups) if (g.id === this.selGroup) { ctx.fillStyle = 'rgba(245,158,11,.18)'; ctx.fillRect(X(g.c0), H.num, X(g.c1 + 1) - X(g.c0), H.grp - H.num); }
-      ctx.strokeStyle = '#334155'; ctx.lineWidth = 0.8;
-      ctx.strokeRect(G.x0, H.top, G.x1 - G.x0, H.grp - H.top);
-      ctx.beginPath(); ctx.moveTo(G.x0, H.num); ctx.lineTo(G.x1, H.num);
-      for (let k = 2; k <= G.n; k++) {
-        const x = X(k), inside = groups.some((g) => k > g.c0 && k <= g.c1);
-        ctx.moveTo(x, H.top); ctx.lineTo(x, inside ? H.num : H.grp);
-      }
-      ctx.stroke();
-      for (let k = 1; k <= G.n; k++) txt(String(k), X(k) + G.cw / 2, (H.top + H.num) / 2, 10, { bold: true });
-      for (const g of groups) {
-        const cx = (X(g.c0) + X(g.c1 + 1)) / 2, w = X(g.c1 + 1) - X(g.c0) - 6;
-        ctx.save(); ctx.beginPath(); ctx.rect(X(g.c0) + 2, H.num, w + 2, H.grp - H.num); ctx.clip();
-        txt(g.t1 || '', cx, H.num + 13, 9.5, { bold: true, color: '#0f172a', field: true });
-        txt(g.t2 || '', cx, H.num + 29, 8.5, { color: '#334155', field: true });
-        ctx.restore();
-      }
-      ctx.restore();
+      for (const g of this.doc.groups || []) if (g.id === this.selGroup) { ctx.fillStyle = 'rgba(245,158,11,.22)'; ctx.fillRect(X(g.c0), H.num, X(g.c1 + 1) - X(g.c0), H.grp - H.num); }
     }
 
     drawShape(ctx, s, sel) {
@@ -1313,10 +1245,10 @@
     }
 
     // Renderiza o documento em uma imagem (PNG / impressão)
-    // opt.page: só a folha (sem margem extra); opt.plot: estilo de plotagem Kubik.ctb (preto + espessuras do CTB)
+    // opt.page: só a folha (sem margem extra); opt.plot: estilo de plotagem Kubik.ctb (preto, linhas finas e moldura grossa)
     renderImage(pxPerUnit = 2, opt = {}) {
       const pg = V.PAGES[this.doc.page.format];
-      const b = opt.page && pg ? [0, 0, pg.w, pg.h] : this.contentBox(), m = opt.page && pg ? 0 : 10;
+      const b = opt.page && pg ? V.pageRect(pg) : this.contentBox(), m = opt.page && pg ? 0 : 10;
       const w = Math.ceil((b[2] - b[0] + 2 * m) * pxPerUnit), h = Math.ceil((b[3] - b[1] + 2 * m) * pxPerUnit);
       const cv = document.createElement('canvas');
       cv.width = w; cv.height = h;

@@ -487,8 +487,8 @@
     ctx.restore();
   };
   const EP = V.Editor.prototype, baseDP = EP.drawPage, baseRender = EP.render;
-  EP.drawPage = function (ctx, pg, scale) {
-    if (!pg || !pg.screen) return baseDP.call(this, ctx, pg, scale);
+  EP.drawPage = function (ctx, pg, scale, cad) {
+    if (!pg || !pg.screen) return baseDP.call(this, ctx, pg, scale, cad);
     V.hmiTemplate(ctx, this.doc, { grid: !this._tgt && this.showGrid && this.mode === 'edit', edit: !this._tgt && this.mode === 'edit' });
   };
   EP.render = function (target) { this._tgt = !!target; try { return baseRender.apply(this, arguments); } finally { this._tgt = false; } };
