@@ -37,6 +37,18 @@
     CONTORNO: [1, 'DASHED', true], // limite de dispositivos
     IMPRESSO: [2, 'CONTINUOUS', true], // linhas de tabelas
     HACHURA: [8, 'CONTINUOUS', true],
+    LOGO: [7, 'CONTINUOUS', true], // logo do carimbo, em hachuras com a cor própria
+  };
+  // cor ACI (10 a 249) mais próxima: só para programas que ignoram a cor exata. As cores 1 a 9 ficam de fora (plotam em preto)
+  V.aciNear = (rgb) => {
+    let best = 250, bd = 1e9;
+    for (let n = 10; n < 250; n++) {
+      const hue = ((n / 10 | 0) - 1) * 15, v = [255, 165, 127, 76, 38][(n % 10) >> 1], s = n % 2 ? 0.5 : 1;
+      const c = [5, 3, 1].map((o) => { const k = (o + hue / 60) % 6; return v * (1 - s * Math.max(0, Math.min(k, 4 - k, 1))); });
+      const e = Math.hypot(c[0] - rgb[0], c[1] - rgb[1], c[2] - rgb[2]);
+      if (e < bd) { bd = e; best = n; }
+    }
+    return best;
   };
   // componentes que não viram bloco (textos livres e a tabela de materiais)
   V.DXF_NOBLOCK = new Set(['text', 'bom']);
@@ -599,7 +611,21 @@
         } else if (it.t === 'text') {
           ent('TEXT', owner, it.layer, !!paper); textBody(it, [X(it.p), it.p[1]], it.rot);
           g(100, 'AcDbText'); if (it.va) g(73, it.va);
-        } else if (it.t === 'image') { // a logo não vai no DXF: retângulo de referência na camada HACHURA
+        } else if (it.t === 'image' && V.logoVector(it.src)) { // logo em contornos: uma hachura sólida por cor
+          const [ax, ay] = it.a, [bx, by] = it.b;
+          for (const r of V.logoVector(it.src).regions) {
+            ent('HATCH', owner, 'LOGO', !!paper); g(62, V.aciNear(r.rgb)); g(420, (r.rgb[0] << 16) | (r.rgb[1] << 8) | r.rgb[2]);
+            g(100, 'AcDbHatch'); g(10, 0); g(20, 0); g(30, 0); g(210, 0); g(220, 0); g(230, 1); g(2, 'SOLID'); g(70, 1); g(71, 0); g(91, r.loops.length);
+            for (const P of r.loops) {
+              // contorno externo ou furo, pelo sentido de percurso
+              let s = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; s += p[0] * q[1] - q[0] * p[1]; }
+              g(92, s < 0 ? 3 : 2); g(72, 0); g(73, 1); g(93, P.length);
+              for (const [x, y] of P) { g(10, f(ax + (bx - ax) * x + dx)); g(20, f(ay + (by - ay) * y)); }
+              g(97, 0);
+            }
+            g(75, 0); g(76, 1); g(98, 1); g(10, 0); g(20, 0);
+          }
+        } else if (it.t === 'image') { // imagem que não dá para converter (foto): retângulo de referência na camada HACHURA
           const a = it.a, b = it.b;
           ent('LWPOLYLINE', owner, 'HACHURA', !!paper, 'DASHED'); g(100, 'AcDbPolyline'); g(90, 4); g(70, 1); g(43, 0);
           for (const p of [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]]) { g(10, f(p[0] + dx)); g(20, f(p[1])); }
@@ -730,7 +756,7 @@
   V.exportDxf = (app, all) => {
     const sheets = V.recordProject(app, all);
     const bytes = V.writeDxf(sheets, app.fileName || 'esquema');
-    return { bytes, count: sheets.length, images: sheets.reduce((n, s) => n + [...s.items, ...(s.paper || [])].filter((i) => i.t === 'image').length, 0) };
+    return { bytes, count: sheets.length, images: sheets.reduce((n, s) => n + [...s.items, ...(s.paper || [])].filter((i) => i.t === 'image' && !V.logoVector(i.src)).length, 0) };
   };
 
   // ---------- PDF vetorial ----------

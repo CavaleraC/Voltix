@@ -63,6 +63,7 @@ Todos os exemplos abrem com descrição técnica nos equipamentos, revisão 0 (e
 | `js/library.js` | Componentes |
 | `js/editor.js` | Documento, ferramentas e desenho |
 | `js/formato.js` | Formato A3, carimbo, capa e revisões |
+| `js/logo.js` | Conversão da logo em contornos para o DXF |
 | `js/romans.js` | Fonte ROMANS em traços |
 | `js/sim.js` | Motor de simulação |
 | `js/protecao.js` | Correntes, faltas e relé de proteção |

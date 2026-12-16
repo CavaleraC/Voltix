@@ -1602,7 +1602,7 @@
       const base = (this.fileName || 'esquema').replace(/\.vtx$/i, '');
       const page = this.view === 'fbd' ? this.plcName : this.ed.doc.name;
       this.download(new Blob([r.bytes], { type: 'application/dxf' }), base + (all ? ' - todas as folhas' : ' - ' + String(page).replace(/[^\p{L}\p{N}.\- ]+/gu, '_')) + '.dxf');
-      this.toast(`DXF exportado: ${r.count} folha(s) e ${r.count} layout(s) prontos para plotar.` + (r.images ? ' A logo não vai no DXF: insira a imagem no retângulo tracejado do carimbo.' : ''));
+      this.toast(`DXF exportado: ${r.count} folha(s) e ${r.count} layout(s) prontos para plotar.` + (r.images ? ' A logo tem detalhes demais para virar desenho (foto?): insira a imagem no retângulo tracejado do carimbo.' : ''));
     },
     // PDF vetorial (linhas e textos de verdade, sem perda de qualidade no zoom), com as mesmas linhas finas do PDF que o AutoCAD gera do DXF
     async exportPdf(all) {
@@ -1739,7 +1739,7 @@
       const target = { notes: '#dNotes', refs: '#dRefs', logo: '#dLogoBtn', owner: '#dOwner', crea: '#dCrea', resp: '#dResp', contract: '#dContract', title: '#dTitle', client: '#dClient', rev: '#dRev', scale: '#dScale', fl: '#dFl' }[focus];
       if (target) { const el = q(target); el.scrollIntoView({ block: 'center' }); el.focus(); if (el.select) el.select(); }
     },
-    // lê a imagem da logo: SVG fica como está; PNG/JPG são reduzidos (máx. 600×300) para não pesar no arquivo
+    // lê a imagem da logo: SVG fica como está; PNG/JPG são reduzidos (máx. 1200×900, ou 600×300 se ficar pesada)
     readLogo(f) {
       return new Promise((res, rej) => {
         if (f.size > 8e6) { rej(new Error('arquivo muito grande (máx. 8 MB)')); return; }
@@ -1751,11 +1751,15 @@
           const im = new Image();
           im.onerror = () => rej(new Error('formato de imagem não reconhecido'));
           im.onload = () => {
-            const k = Math.min(1, 600 / im.naturalWidth, 300 / im.naturalHeight);
-            const cv = document.createElement('canvas');
-            cv.width = Math.max(1, Math.round(im.naturalWidth * k)); cv.height = Math.max(1, Math.round(im.naturalHeight * k));
-            cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
-            res(f.type === 'image/jpeg' ? cv.toDataURL('image/jpeg', 0.9) : cv.toDataURL('image/png'));
+            const shrink = (mw, mh) => {
+              const k = Math.min(1, mw / im.naturalWidth, mh / im.naturalHeight);
+              const cv = document.createElement('canvas');
+              cv.width = Math.max(1, Math.round(im.naturalWidth * k)); cv.height = Math.max(1, Math.round(im.naturalHeight * k));
+              const c = cv.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(im, 0, 0, cv.width, cv.height);
+              return f.type === 'image/jpeg' ? cv.toDataURL('image/jpeg', 0.9) : cv.toDataURL('image/png');
+            };
+            const big = shrink(1200, 900);
+            res(big.length <= 200000 ? big : shrink(600, 300));
           };
           im.src = url;
         };
